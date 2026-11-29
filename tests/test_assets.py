@@ -106,7 +106,7 @@ class AssetTests(unittest.TestCase):
             self.assertIn(f"name: {path.parent.name}\n", metadata)
             self.assertIn("disable-model-invocation: true", metadata)
         cleaner = (GENERAL / "skills/local-tests-cleaner/SKILL.md").read_text()
-        for required in ("Default to this session's confirmed task", "Bottom is latest",
+        for required in ("Usage: /local-tests-cleaner", "Default to this session's confirmed task", "Bottom is latest",
                          "Registries are never FIFO", "15 handoffs / 20 decisions",
                          "from the top", "legacy", "AFTER acquiring", "closed-task",
                          "Never delete `.coworkers/tasks/`", ">10 GB",
@@ -139,6 +139,7 @@ class AssetTests(unittest.TestCase):
         metadata = skill.split("---", 2)[1]
         self.assertIn(f"name: {skill_path.parent.name}\n", metadata)
         self.assertIn("description:", metadata)
+        self.assertIn("Usage: /task [task_id] [role]", metadata)
         self.assertIn("disable-model-invocation: true", metadata)
         for required in ("coord.py status --format text", "only this conversation",
                          "discussion-only", "current-task file", "do not read all task boards"):

@@ -1,6 +1,6 @@
 ---
 name: local-tests-cleaner
-description: Explicit task-scoped scratch cleanup with aggressive auto-delete of low-risk disposable classes and bottom-latest board compaction; approval gates for registered, shared, cross-task and large deletions. Preserve durable task records and accepted evidence.
+description: "Usage: /local-tests-cleaner [task <task_id> | project-wide] — Explicit task-scoped scratch cleanup with aggressive auto-delete of low-risk disposable classes and bottom-latest board compaction; approval gates for registered, shared, cross-task and large deletions."
 disable-model-invocation: true
 ---
 

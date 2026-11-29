@@ -1,6 +1,6 @@
 ---
 name: task
-description: Explicit slash-command (/task) to select a conversation-local task and role from COWORKERS.md without loading other task boards. Invoke only when explicitly requested by the user.
+description: "Usage: /task [task_id] [role] — Select a conversation-local task and role from COWORKERS.md without loading other task boards. Invoke only when explicitly requested."
 disable-model-invocation: true
 ---
 
