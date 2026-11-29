@@ -28,24 +28,24 @@ human approval → explicit merge → validation. Do not infer permanent rules s
 
 ```mermaid
 flowchart TD
-    U[User intent] --> Q{Task clear?}
-    Q -- no --> A[Ask: existing task / new task / discussion]
+    U["User intent"] --> R["Tiny router (AGENTS.md) → COWORKERS.md"]
+    R --> Q{"Task clear?"}
+    Q -- "No" --> A["Ask: existing task / new task / discussion-only"]
     A --> U
-    Q -- yes --> T1[Task lane 1: plan → execute → evidence]
-    Q -- yes --> T2[Task lane 2: parallel session]
-    T1 --> G{Acceptance by Planner / user}
-    T2 --> G
-    G -- revise --> T1
-    G -- accept --> R[Task record + approved cleanup]
-    T1 -. atomic claims .-> S[(Shared coordination)]
-    T2 -. atomic claims .-> S
+    Q -- "Yes (load selected task only)" --> T1["Active task (any harness)\nPlanner: design, core code, checks\nExecutor: delegated slices, tests, runs"]
+    Q -. "Optional parallel session" .-> T2["Parallel session\n(disjoint task or slice)"]
+    T1 -. "coord.py (atomic handoff & claims)" .-> S[("Shared state & claims\n.coworkers/state/")]
+    T2 -. "coord.py (atomic handoff & claims)" .-> S
+    T1 --> G{"Planner / user acceptance?"}
+    G -- "Revise" --> T1
+    G -- "Accept" --> C["Close task: durable README.md + explicit cleanup"]
 ```
 
 ## Layout in an adopting project
 
 ```text
 AGENTS.md                            # Shared router entry point (marked additive merge)
-.agents/skills/<name>/SKILL.md       # Shared explicit skills (Pi + Antigravity)
+.agents/skills/<name>/SKILL.md       # Shared explicit skills (Pi + Antigravity + Codex)
 COWORKERS.md                         # Small index and project pointers
 .coworkers/
   WORKFLOW.md                        # On-demand workflow/user guide
@@ -88,7 +88,7 @@ Start with the [workflow guide](toolkit/general/WORKFLOW.md). Typical requests:
 |---|---|
 | Start/join | “Work on task `startup_latency` as Executor.” Confirm ambiguity/ownership. |
 | Unclear task | Agent offers relevant existing tasks, a proposed new task, or discussion-only. |
-| Parallel work | Separate sessions and preferably task worktrees; shared claims use one root. |
+| Parallel work | Stay in current checkout by default; use a linked worktree when parallel edits collide; shared claims use one root. |
 | Resume | Retain a clear session binding; refresh state or ask if uncertain. |
 | Plan | Planner supplies steps, checks, scope, evidence and stop conditions without hidden context. |
 | Execute/review | Update changed state and evidence; do not silently change acceptance. |
@@ -111,9 +111,9 @@ not a security boundary or a replacement for live availability checks.
 ## Give this prompt to your agent
 
 ```text
-Read <blueberry-checkout>/INSTALL.md and follow its Setup procedure.
-Set up blueberry in <target-repository> for the current agent harness (or specify pi / antigravity / codex / claude-code).
-If either path or the target harness is missing or ambiguous, ask first; never guess or proceed.
+Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Setup procedure.
+Set up blueberry in the current project for the current agent harness (or specify pi / antigravity / codex / claude-code).
+If the source, current project root, or target harness is missing or ambiguous, ask first; never guess or proceed.
 Preserve existing instructions, boards, running work, reservations and evidence,
 including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
 Ask before editing a Git-tracked AGENTS.md or CLAUDE.md, resolving conflicts, creating tasks or migrating.
@@ -127,9 +127,9 @@ Installed copies change only through the explicit [update procedure](INSTALL.md#
 `git pull` never updates them.
 
 ```text
-Read <blueberry-checkout>/INSTALL.md and follow its Update procedure for
-<target-repository> and its installed harness(es).
-If a path or harness is missing or ambiguous, or no installation exists, ask first.
+Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Update procedure for
+the current project and its installed harness(es).
+If the source, project root, or harness is missing or ambiguous, or no installation exists, ask first.
 Compare each installed asset with the source; propose an additive merge that preserves
 local modifications, unrelated instructions and other harness resources (including
 clean migration from legacy .pi/APPEND_SYSTEM.md or .pi/skills/ copies after approval).
@@ -144,11 +144,11 @@ Removal follows the [uninstall procedure](INSTALL.md#uninstall-procedure) and re
 only installed assets; coordination data and evidence are project history.
 
 ```text
-Read <blueberry-checkout>/INSTALL.md and follow its Uninstall procedure to remove the
-blueberry installation from <target-repository> for the requested harness(es).
-If a path or harness is missing or ambiguous, ask first; inventory installed pieces before deleting.
+Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Uninstall procedure to remove the
+blueberry installation from the current project for the requested harness(es).
+If the source, project root, or harness is missing or ambiguous, ask first; inventory installed pieces before deleting.
 Remove only installed blueberry router blocks, skills, prompts, helper and workflow;
-revert only blueberry-added ignore rules. Restore anything ambiguous by asking.
+revert only blueberry-added ignore rules for deleted assets (keeping preserved state excluded). Restore anything ambiguous by asking.
 Preserve COWORKERS.md, .coworkers/ records and state, local_tests and evidence by
 default; deleting them requires explicit approval. Never stop jobs or delete evidence.
 Validate and report removed, preserved and leftover items.
@@ -159,21 +159,24 @@ Validate and report removed, preserved and leftover items.
 Full step-by-step instructions, multi-harness coexistence rules, selective `info/exclude`
 patterns and migration gates are in [INSTALL.md](INSTALL.md):
 
-1. **Inspect:** verify `<blueberry-checkout>`, `<target-repository>` and target harness
+1. **Inspect:** verify the blueberry source, current project root and target harness
    adapter ([pi](toolkit/specific/agent-specific/pi/README.md),
-   [antigravity](toolkit/specific/agent-specific/antigravity/README.md)); stop if an
+   [antigravity](toolkit/specific/agent-specific/antigravity/README.md),
+   [codex](toolkit/specific/agent-specific/codex/README.md),
+   [claude-code](toolkit/specific/agent-specific/claude-code/README.md)); stop if an
    unmigrated board or active writer would be affected.
 2. **Select and explain:** map generic assets ([toolkit/README.md](toolkit/README.md)),
-   shared `AGENTS.md` + `.agents/skills/` targets, optional `/task` helper and one local
-   POSIX coordination root across worktrees.
+   shared `AGENTS.md` + `.agents/skills/` (or `.claude/` for Claude Code), optional
+   `/task` helper and one local POSIX coordination root across worktrees.
 3. **Create or preserve:** copy regular files, merge `AGENTS.md` inside
    `<!-- blueberry:router:start -->` / `<!-- blueberry:router:end -->` markers (asking
    first if `AGENTS.md` is Git-tracked), record setup provenance in `COWORKERS.md`, and
-   update `git rev-parse --git-path info/exclude` selectively without blanket-ignoring
-   `.coworkers/`, `.agents/` or `.pi/` or editing tracked `.gitignore`.
-4. **Verify and report:** verify links, skill frontmatter, duplicate discovery, and
-   `git check-ignore -v` (confirming `.coworkers/tasks/` and tracked `.agents/` files stay
-   unignored), then report changes and harness reload commands.
+   update `git rev-parse --path-format=absolute --git-path info/exclude` selectively
+   without blanket-ignoring `.coworkers/`, `.agents/`, `.pi/` or `.claude/` or editing
+   tracked `.gitignore`.
+4. **Verify and report:** verify links, skill frontmatter, `coord.py snapshot`, duplicate
+   discovery, and `git check-ignore -v` (confirming `.coworkers/tasks/` and tracked
+   harness files stay unignored), then report changes and harness reload commands.
 
 For publication, local-only task records must be absent from the entire published
 history when not approved—not merely removed in its last commit (see
@@ -191,7 +194,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 
 See the [test guide and context-footprint matrix](tests/README.md). Static prompt-size
 checks and filesystem concurrency tests are not proof of an LLM's task selection. Pi
-(`1.6.x`) and Antigravity (`1.5.x`) loading rules are documented, and Pi Tier A request
-assembly is measured against `AGENTS.md` + `.agents/skills/`; interactive multi-agent
-behavior, Antigravity request-assembly capture and Tier B model runs remain explicit
-validation work, not claimed compatibility.
+(`1.6.x`), Antigravity (`1.5.x`), Codex CLI and Claude Code (`v2.1.277+`) loading rules
+are documented; Pi Tier A request assembly (`122 words` delta) and `pi-mock` Tier B
+graders are verified offline, while live multi-model Tier B runs (`run_tier_b.py
+--confirm-spend`) remain explicit opt-in validation.
