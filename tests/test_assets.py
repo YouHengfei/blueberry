@@ -188,9 +188,55 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(coord.parse_claims(text), [])
         self.assertEqual(coord.render_claims(text, []), text)
 
+    def test_chinese_readme_and_worked_examples(self):
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("README.zh-CN.md", readme)
+        self.assertIn("examples/README.md", readme)
+
+        zh = (ROOT / "README.zh-CN.md").read_text()
+        for required in (
+            "[English](README.md)",
+            "examples/README.md",
+            "https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md",
+            "flowchart TD",
+        ):
+            self.assertIn(required, zh)
+        self.assertEqual(zh.count("is missing or ambiguous"), 3, "Chinese README prompts must preserve ask-first guards")
+
+        shared_example = (ROOT / "examples/shared.example.md").read_text()
+        claims = coord.parse_claims(shared_example)
+        self.assertEqual([c["task"] for c in claims], ["startup_latency", "kv_cache_leak"])
+        self.assertEqual(coord.render_claims(shared_example, claims), shared_example)
+
+        examples_readme = (ROOT / "examples/README.md").read_text()
+        for required in (
+            "COWORKERS.example.md",
+            "shared.example.md",
+            "task_startup_latency.example.md",
+            "task_readme_startup_latency.example.md",
+            "coord.py status",
+            "init-task",
+            "handoff",
+            "claim",
+            "close-task",
+        ):
+            self.assertIn(required, examples_readme)
+
+        coworkers_example = (ROOT / "examples/COWORKERS.example.md").read_text()
+        self.assertIn("startup_latency", coworkers_example)
+        self.assertIn("kv_cache_leak", coworkers_example)
+
+        task_example = (ROOT / "examples/task_startup_latency.example.md").read_text()
+        for section in ("## Decisions", "## Handoffs", "## Closure"):
+            self.assertIn(section, task_example)
+
+        record_example = (ROOT / "examples/task_readme_startup_latency.example.md").read_text()
+        for section in ("## Validation", "## Evidence manifest", "## Closure"):
+            self.assertIn(section, record_example)
+
     def test_markdown_links_resolve(self):
-        files = [ROOT / "README.md", ROOT / "INSTALL.md",
-                 *ROOT.glob("toolkit/**/*.md"), ROOT / "tests/README.md"]
+        files = [ROOT / "README.md", ROOT / "README.zh-CN.md", ROOT / "INSTALL.md",
+                 *ROOT.glob("examples/**/*.md"), *ROOT.glob("toolkit/**/*.md"), ROOT / "tests/README.md"]
         for path in files:
             for match in re.finditer(r"\[[^\]\n]+\]\(([^)\n]+)\)", path.read_text()):
                 link = match.group(1)

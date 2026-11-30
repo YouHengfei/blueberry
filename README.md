@@ -1,5 +1,7 @@
 # blueberry
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 A private, lightweight, agent-first workflow kit for infrastructure development.
 Reusable prompts, Markdown templates, explicit skills and a small coordination
 helper—not an agent runtime, installer, scheduler or project-profile collection.
@@ -82,7 +84,9 @@ and [harness notes](toolkit/specific/agent-specific/README.md):
 
 ## User guide
 
-Start with the [workflow guide](toolkit/general/WORKFLOW.md). Typical requests:
+Start with the [workflow guide](toolkit/general/WORKFLOW.md) or browse the
+[populated multi-task examples](examples/README.md) (sample `COWORKERS.md`, `shared.md`
+claims, multi-agent handoff log, and closed task `README.md`). Typical requests:
 
 | Intent | Request / behavior |
 |---|---|
