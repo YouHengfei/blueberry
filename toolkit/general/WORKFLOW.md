@@ -8,9 +8,10 @@ turn. Paths are workspace-relative unless `COWORKERS.md` names another canonical
 - **Select:** Explicit task wins; else keep this session's task. If unclear, offer
   matching tasks, a `snake_case` ID (≤64 chars), or discussion-only. Never infer from
   latest activity or a global current-task file.
-- **Create:** After approval only, via `coord.py init-task` (or board + README + index).
-- **Sessions:** Bind task + role + session ID/alias. Use fresh sessions for unrelated
-  work; reconfirm after ambiguous resume or compaction.
+- **Create / fork:** After approval, run `coord.py init-task` (or board + README + index);
+  run `coord.py fork-task` or `/fork-task` for parallel planning/detours (origin untouched).
+- **Sessions:** Bind task + role + session ID; use fresh sessions for unrelated work and
+  reconfirm after ambiguous resume/compaction.
 
 ## 2. Roles, plans and acceptance
 
@@ -43,11 +44,9 @@ turn. Paths are workspace-relative unless `COWORKERS.md` names another canonical
 
 ## 4. Parallel work and claims
 
-- **Stay in the current checkout by default** for single-goal work. Create a linked
-  worktree only when another active task/dirty tree occupies the checkout or the user
-  asks (confirm path; worktrees do not isolate editable `.venv` installs; remove at
-  closure). Share one canonical root across worktrees; keep durable records in its
-  worktree.
+- **Stay in the current checkout by default** for single-goal work. Add a linked worktree
+  only on edit conflict or user request (confirm path; editable `.venv` is not isolated;
+  remove at closure). Share one canonical root; keep records in its worktree.
 - Scope is not ownership: map namespaces in `shared.md`, verify live occupancy, claim via
   `coord.py`, annotate PIDs/ports/logs, release when jobs stop. Hold scratch claims while
   producing, registering dependencies, or cleaning. Never kill others' jobs or steal

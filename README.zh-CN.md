@@ -73,6 +73,7 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 | 常见意图 | 典型交互与行为 |
 |---|---|
 | 启动 / 加入任务 | “作为 Executor 处理任务 `startup_latency`” 或直接输入 `/task startup_latency executor`。 |
+| 分叉任务（Fork） | 使用 `/fork-task` 或 `coord.py fork-task` 将已有任务的上下文分叉为新任务（用于并行规划或尝试新方案），同时保持原任务板干净无污染。 |
 | 任务不明确 | Agent 列出相关已有任务、建议的新 `snake_case` 任务 ID，或进入仅讨论模式（绝不猜测最近修改的任务）。 |
 | 并行工作 | 默认留在当前 checkout；仅在并行编辑冲突或用户要求时创建独立 worktree，共享同一份 `coord.py` 状态。 |
 | 恢复会话 | 保持当前会话绑定；上下文压缩或恢复不确定时重新确认任务并刷新状态。 |

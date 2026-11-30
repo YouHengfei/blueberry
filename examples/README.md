@@ -105,3 +105,8 @@ python3 .coworkers/tools/coord.py handoff \
 3. When you want scratch cleaned up, explicitly invoke `/local-tests-cleaner task startup_latency`
    (auto-deletes low-risk superseded/failed scratch, keeps registered baselines and durable
    `.coworkers/tasks/startup_latency/README.md`).
+
+> **Tip — branching a parallel planner or follow-up without polluting the origin task:**
+> Instead of running two Planners on one board, use `/fork-task` or
+> `python3 .coworkers/tools/coord.py fork-task --from startup_latency --task startup_latency_async --goal 'Prototype async prefetch' --planner planner/claude-2 --copy-decisions`.
+> The origin board (`startup_latency.md`) and its active claims remain untouched.

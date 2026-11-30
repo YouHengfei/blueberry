@@ -91,6 +91,7 @@ claims, multi-agent handoff log, and closed task `README.md`). Typical requests:
 | Intent | Request / behavior |
 |---|---|
 | Start/join | “Work on task `startup_latency` as Executor.” Confirm ambiguity/ownership. |
+| Fork task | Use `/fork-task` or `coord.py fork-task` to branch context for a parallel planner or detour while keeping the origin task clean. |
 | Unclear task | Agent offers relevant existing tasks, a proposed new task, or discussion-only. |
 | Parallel work | Stay in current checkout by default; use a linked worktree when parallel edits collide; shared claims use one root. |
 | Resume | Retain a clear session binding; refresh state or ask if uncertain. |

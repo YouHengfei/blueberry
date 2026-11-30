@@ -1,0 +1,5 @@
+interface:
+  display_name: "Fork Task"
+  short_description: "Fork context from an existing task into a new task while keeping the origin clean."
+policy:
+  allow_implicit_invocation: false

@@ -35,6 +35,7 @@ class AssetTests(unittest.TestCase):
             "WORKFLOW.md": 550,
             "tools/README.md": 400,
             "skills/local-tests-cleaner/SKILL.md": 430,
+            "skills/fork-task/SKILL.md": 320,
             "templates/COWORKERS.template.md": 230,
             "templates/TASK.template.md": 240,
             "templates/SHARED.template.md": 170,
@@ -113,6 +114,10 @@ class AssetTests(unittest.TestCase):
                          "auto-delete", "limits never trigger deletion"):
             self.assertIn(required, cleaner)
         self.assertNotIn("Sort newest first", cleaner)
+        fork_skill = (GENERAL / "skills/fork-task/SKILL.md").read_text()
+        for required in ("Usage: /fork-task", "coord.py fork-task",
+                         "origin stays untouched", "Never modify `<source_task>.md`"):
+            self.assertIn(required, fork_skill)
 
     def test_pi_prompt_has_arguments_without_executable_extension(self):
         prompt = (ROOT / "toolkit/specific/agent-specific/pi/prompts/task.md").read_text()
@@ -153,6 +158,7 @@ class AssetTests(unittest.TestCase):
             self.assertIn(required, codex)
         for yaml_path in (
             GENERAL / "skills/local-tests-cleaner/agents/openai.yaml",
+            GENERAL / "skills/fork-task/agents/openai.yaml",
             ROOT / "toolkit/specific/agent-specific/antigravity/skills/task/agents/openai.yaml",
         ):
             self.assertIn("allow_implicit_invocation: false", yaml_path.read_text())
@@ -167,7 +173,7 @@ class AssetTests(unittest.TestCase):
         install = (ROOT / "INSTALL.md").read_text()
         for required in ("pi/README.md", "antigravity/README.md",
                          "codex/README.md", "claude-code/README.md", "AGENTS.md",
-                         ".agents/skills/<name>/", ".claude/skills/<name>/",
+                         ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
                          "<!-- blueberry:router:start -->",
                          "<!-- blueberry:router:end -->", "AGENTS.override.md",
                          "--path-format=absolute", "snapshot COWORKERS.md",
@@ -396,11 +402,12 @@ class GitWorkspaceTests(unittest.TestCase):
         self.git(self.repo, "commit", "-qm", "fixture team rule")
         patterns = ("/COWORKERS.md", "/.coworkers/state/", "/.coworkers/tools/",
                     "/.coworkers/WORKFLOW.md", "/local_tests/",
-                    "/.agents/skills/local-tests-cleaner/", "/.agents/skills/task/",
-                    "/.pi/prompts/task.md")
+                    "/.agents/skills/local-tests-cleaner/", "/.agents/skills/fork-task/",
+                    "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)
         exclude.write_text(exclude.read_text() + "\n" + "\n".join(patterns) + "\n")
         for relative in (".agents/skills/local-tests-cleaner/SKILL.md",
+                         ".agents/skills/fork-task/SKILL.md",
                          ".agents/skills/task/SKILL.md", ".pi/prompts/task.md"):
             path = self.repo / relative
             path.parent.mkdir(parents=True, exist_ok=True)

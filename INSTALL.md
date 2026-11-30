@@ -112,8 +112,9 @@ to create, merge or preserve:
   **ask the user explicitly** before modifying it (since `info/exclude` cannot hide edits
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
   harness's untracked zero-tracked-diff fallback.
-- Selected explicit skills (`local-tests-cleaner`) in `.agents/skills/<name>/` and, if
-  wanted, the harness's optional `/task` helper.
+- Selected explicit skills (`local-tests-cleaner`, `fork-task`) in
+  `.agents/skills/<name>/` (or `.claude/skills/<name>/` for Claude Code) and, if wanted,
+  the harness's optional `/task` helper.
 - Canonical coordination root on a local POSIX filesystem across participating worktrees
   (see [coordination helper limits](toolkit/general/tools/README.md)); never promise
   network/distributed filesystem locking guarantees.
@@ -145,8 +146,9 @@ to create, merge or preserve:
     `/.coworkers/tools/`, `/.coworkers/WORKFLOW.md`, and `/local_tests/` (when adopted).
   - Local-only harness assets (only for untracked paths installed for local use):
     `/AGENTS.md` (only when newly created for local-only use),
-    `/.agents/skills/local-tests-cleaner/`, `/.agents/skills/task/`,
-    `/.pi/prompts/task.md`, `/.claude/skills/local-tests-cleaner/`,
+    `/.agents/skills/local-tests-cleaner/`, `/.agents/skills/fork-task/`,
+    `/.agents/skills/task/`, `/.pi/prompts/task.md`,
+    `/.claude/skills/local-tests-cleaner/`, `/.claude/skills/fork-task/`,
     `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
     `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`).
   - **Never blanket-ignore `.coworkers/`, `.agents/`, `.pi/` or `.claude/`:**
@@ -202,7 +204,8 @@ to the project:
 
 1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block
    and `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules from provenance and
-   adapter locations (`.agents/skills/{local-tests-cleaner,task}`, `.pi/prompts/task.md`,
+   adapter locations (`.agents/skills/{local-tests-cleaner,fork-task,task}`,
+   `.claude/skills/{local-tests-cleaner,fork-task,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow

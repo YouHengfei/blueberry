@@ -214,11 +214,31 @@ def _remove_index_row(text, task):
     return "\n".join(kept) + ("\n" if text.endswith("\n") else ""), removed
 
 
-def _render_task_board(task, goal, planner, workspace):
+def _extract_section_bullets(text, heading):
+    lines = text.splitlines()
+    try:
+        start, end = _section_bounds(lines, heading)
+    except CoordinationError:
+        return []
+    return [line for line in lines[start + 1 : end] if line.startswith("- ")]
+
+
+def _render_task_board(task, goal, planner, workspace, forked_from=None, context=None, copied_decisions=()):
+    fork_line = f"- Forked from: {forked_from}\n" if forked_from else ""
+    deps_line = (
+        f"- Dependencies: forked from `{forked_from}` (origin board unchanged; register cross-task uses in `shared.md`)\n\n"
+        if forked_from
+        else "- Dependencies: (register cross-task uses in `shared.md`)\n\n"
+    )
+    decision_lines = list(copied_decisions)
+    if forked_from and context:
+        decision_lines.append(f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {planner} — forked from `{forked_from}`: {context}")
+    decisions_body = ("\n".join(decision_lines) + "\n\n") if decision_lines else "\n"
     return (
         f"# Task: {task}\n\n"
         "## Current state\n\n"
         f"- Goal: {goal}\n"
+        f"{fork_line}"
         "- State: ready\n"
         "- Stage: single_stage\n"
         f"- Planner: {planner}\n"
@@ -232,9 +252,10 @@ def _render_task_board(task, goal, planner, workspace):
         "- Write scope & non-goals: (intended scope is not an active claim)\n"
         "- Acceptance: (observable checks, thresholds, exceptions)\n"
         "- Planner-owned acceptance check (before `ready`): (plan/command, expected result, negative cases; WORKFLOW.md §2)\n"
-        "- Dependencies: (register cross-task uses in `shared.md`)\n\n"
+        f"{deps_line}"
         "## Open questions\n\n"
         "## Decisions\n\n"
+        f"{decisions_body}"
         "## Handoffs\n\n"
         "## Retained artifacts\n\n"
         "| Added | Path | Purpose / reproduction | Consumers / protection | Last used |\n"
@@ -247,12 +268,14 @@ def _render_task_board(task, goal, planner, workspace):
     )
 
 
-def _render_task_record(task, goal):
+def _render_task_record(task, goal, forked_from=None, context=None):
+    lineage = f" · Forked from: `{forked_from}`" if forked_from else ""
+    ctx = f"\n\nContext from `{forked_from}`: {context}" if (forked_from and context) else ""
     return (
         f"# {task}\n\n"
-        f"Task ID: `{task}` · Outcome: in progress\n\n"
+        f"Task ID: `{task}` · Outcome: in progress{lineage}\n\n"
         "## At a glance\n\n"
-        f"{goal}\n\n"
+        f"{goal}{ctx}\n\n"
         "## Validation\n\n"
         "| Check | Code / config / environment | Baseline | Result | Acceptance / exception |\n"
         "|---|---|---|---|---|\n\n"
@@ -506,6 +529,59 @@ class Store:
         return {"task": task, "board": board, "record": record_rel,
                 "record_created": record_created, "revision": result["revision"]}
 
+    def fork_task(self, source, task, goal=None, planner="(unassigned)", workspace=None,
+                  purpose=None, context=None, copy_decisions=False):
+        """Fork reusable baseline context from source into a new task; origin stays untouched."""
+        check_task(source)
+        check_task(task)
+        if source == task:
+            raise CoordinationError("fork target task must differ from source task")
+        if self.read("COWORKERS.md") is None:
+            raise CoordinationError("COWORKERS.md missing; run approved setup first")
+        source_raw = self.read(f".coworkers/state/tasks/{source}.md")
+        if source_raw is None:
+            raise CoordinationError(f"source task state board missing: {source}")
+        source_text = source_raw.decode()
+        fields = _parse_task_fields(source_text)
+        resolved_goal = goal if goal is not None else (fields.get("Goal") or f"Fork of {source}")
+        resolved_workspace = workspace if workspace is not None else (fields.get("Workspace") or "(current workspace)")
+        cell(resolved_goal)
+        cell(planner)
+        cell(resolved_workspace)
+        summary = cell(purpose if purpose is not None else resolved_goal)
+        if context is not None:
+            cell(context)
+        copied = _extract_section_bullets(source_text, "## Decisions") if copy_decisions else []
+        board = f".coworkers/state/tasks/{task}.md"
+        rendered = _render_task_board(
+            task, resolved_goal, planner, resolved_workspace,
+            forked_from=source, context=context, copied_decisions=copied,
+        )
+        result = self.update(board, "missing", rendered)
+        record_rel = f".coworkers/tasks/{task}/README.md"
+        record_path = self.safe_path(record_rel, create_parents=True)
+        record_created = False
+        if not record_path.exists():
+            fd = os.open(record_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(_render_task_record(task, resolved_goal, forked_from=source, context=context).encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            record_created = True
+        today = datetime.now().strftime("%Y-%m-%d")
+        row = f"| {today} | {task} | {summary} | `{board}` |"
+        with self.lock("COWORKERS.md"):
+            raw = self.read("COWORKERS.md")
+            if raw is None:
+                raise CoordinationError("COWORKERS.md missing; run approved setup first")
+            text = raw.decode()
+            if f"| {task} |" not in text:
+                updated = _append_index_row(text, row)
+                self.replace("COWORKERS.md", updated.encode("utf-8"))
+        return {"source": source, "task": task, "board": board, "record": record_rel,
+                "record_created": record_created, "decisions_copied": len(copied),
+                "revision": result["revision"]}
+
     def record_entry(self, task, kind, actor, message, state=None, next_action=None,
                      stage=None, blocker=None, print_prompt=False):
         """Atomically append a timestamped handoff or decision and optionally update state fields."""
@@ -663,6 +739,15 @@ def main(argv=None):
     p_init.add_argument("--planner", default="(unassigned)")
     p_init.add_argument("--workspace", default="(current workspace)")
     p_init.add_argument("--purpose", default=None)
+    p_fork = commands.add_parser("fork-task")
+    p_fork.add_argument("--from", dest="source", required=True, help="existing source task ID (read-only)")
+    p_fork.add_argument("--task", required=True, help="new snake_case task ID")
+    p_fork.add_argument("--goal", default=None, help="new goal (defaults to source goal)")
+    p_fork.add_argument("--planner", default="(unassigned)")
+    p_fork.add_argument("--workspace", default=None, help="workspace override (defaults to source workspace)")
+    p_fork.add_argument("--purpose", default=None)
+    p_fork.add_argument("--context", default=None, help="distilled context brief carried from source task")
+    p_fork.add_argument("--copy-decisions", action="store_true", help="copy source ## Decisions bullets")
     for command in ("handoff", "decide"):
         p = commands.add_parser(command)
         p.add_argument("--task", required=True)
@@ -698,6 +783,12 @@ def main(argv=None):
                 return 0
         elif args.command == "init-task":
             result = store.init_task(args.task, args.goal, args.planner, args.workspace, args.purpose)
+        elif args.command == "fork-task":
+            result = store.fork_task(
+                args.source, args.task, goal=args.goal, planner=args.planner,
+                workspace=args.workspace, purpose=args.purpose,
+                context=args.context, copy_decisions=args.copy_decisions,
+            )
         elif args.command == "close-task":
             result = store.close_task(args.task, args.by, args.verdict, args.outcome, args.disposition, args.record)
         elif args.command in ("handoff", "decide"):

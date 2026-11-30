@@ -513,6 +513,62 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(canc.returncode, 0, canc.stderr)
         self.assertIn("- State: cancelled", self.store.snapshot(".coworkers/state/tasks/keep_me.md")["content"])
 
+    def test_fork_task_keeps_origin_untouched_and_carries_context(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("origin_task", "Cut cold-start latency", "planner/agy-1", workspace="/repo/main; rev 4b10e9c")
+        self.store.record_entry("origin_task", "decision", "planner/agy-1", "Keep checkpoint format unchanged")
+        self.store.record_entry("origin_task", "handoff", "executor/codex-1", "Baseline 18.4s on GPU 0", state="running")
+        self.claim(("host/node0/device/0",), task="origin_task", session="exec-1")
+
+        origin_board_before = (self.root / ".coworkers/state/tasks/origin_task.md").read_bytes()
+        origin_readme_before = (self.root / ".coworkers/tasks/origin_task/README.md").read_bytes()
+        shared_before = (self.root / ".coworkers/state/shared.md").read_bytes()
+
+        forked = self.cli(
+            "fork-task", "--from", "origin_task", "--task", "forked_plan",
+            "--goal", "Prototype async prefetch without blocking main task",
+            "--planner", "planner/claude-2",
+            "--context", "Baseline 18.4s at rev 4b10e9c; GPU 0 busy on origin",
+            "--copy-decisions",
+        )
+        self.assertEqual(forked.returncode, 0, forked.stderr)
+        data = json.loads(forked.stdout)
+        self.assertEqual(data["source"], "origin_task")
+        self.assertEqual(data["task"], "forked_plan")
+        self.assertTrue(data["record_created"])
+        self.assertEqual(data["decisions_copied"], 1)
+
+        # Origin board, origin README, and shared claims must be byte-for-byte untouched.
+        self.assertEqual((self.root / ".coworkers/state/tasks/origin_task.md").read_bytes(), origin_board_before)
+        self.assertEqual((self.root / ".coworkers/tasks/origin_task/README.md").read_bytes(), origin_readme_before)
+        self.assertEqual((self.root / ".coworkers/state/shared.md").read_bytes(), shared_before)
+
+        board = self.store.snapshot(".coworkers/state/tasks/forked_plan.md")["content"]
+        self.assertIn("- Forked from: origin_task", board)
+        self.assertIn("- State: ready", board)
+        self.assertIn("- Planner: planner/claude-2", board)
+        self.assertIn("- Workspace: /repo/main; rev 4b10e9c", board)
+        self.assertIn("Keep checkpoint format unchanged", board)
+        self.assertIn("Baseline 18.4s at rev 4b10e9c", board)
+        self.assertNotIn("Baseline 18.4s on GPU 0", board)  # handoffs are not copied
+
+        record = (self.root / ".coworkers/tasks/forked_plan/README.md").read_text()
+        self.assertIn("Forked from: `origin_task`", record)
+        self.assertIn("Baseline 18.4s at rev 4b10e9c", record)
+
+        index = self.store.snapshot("COWORKERS.md")["content"]
+        self.assertIn("| origin_task |", index)
+        self.assertIn("| forked_plan |", index)
+
+        # Duplicate target fails with exit 3; missing source and self-fork fail with exit 2.
+        dup = self.cli("fork-task", "--from", "origin_task", "--task", "forked_plan")
+        self.assertEqual(dup.returncode, 3, dup.stderr)
+        missing = self.cli("fork-task", "--from", "no_such_task", "--task", "forked_two")
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        same = self.cli("fork-task", "--from", "origin_task", "--task", "origin_task")
+        self.assertEqual(same.returncode, 2, same.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
