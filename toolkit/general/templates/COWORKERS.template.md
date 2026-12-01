@@ -18,9 +18,9 @@ An index, not a global current task.
 - **Planner** — scope, design, core code when appropriate, executable plan, acceptance checks before handoff; reviews and accepts or replans.
 - **Executor** — delegated bounded slices, test/benchmark runs and verification in scope; owns its jobs and scratch.
 - **Reviewer (optional)** — independent audit of risky diffs, core code or disputed evidence.
+- **Solo (opt-in)** — single session owns a task end-to-end on its board (cowork is default).
 
-Roles are harness-agnostic and attach to tasks; one session may fill several. Task state
-lives at `.coworkers/state/tasks/<task_id>.md`; durable records live at `.coworkers/tasks/<task_id>/`.
+Roles are harness-agnostic; state lives at `.coworkers/state/tasks/<task_id>.md`, records at `.coworkers/tasks/<task_id>/`.
 
 ## Active task index
 

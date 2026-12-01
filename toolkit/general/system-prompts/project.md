@@ -7,7 +7,7 @@ Explicit task wins; else keep this session's task. If unclear, offer matching ta
 a `snake_case` ID, or discussion-only; confirm before creating/joining. Never pick the
 most recent task; reconfirm after ambiguous resume.
 
-Confirm role/session; never take over another owner. Refresh claims and live occupancy
+Confirm mode/role (cowork default, or solo); never steal ownership. Refresh claims and live occupancy
 before shared work; use `.coworkers/tools/coord.py`, rereading/merging on conflict. Read
 `.coworkers/WORKFLOW.md` on task create/close, claims or publishing. Reconcile changes at
 boundaries; append history at bottom. Cleanup, publication and rule edits need approval.

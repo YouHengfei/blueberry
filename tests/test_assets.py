@@ -76,15 +76,19 @@ class AssetTests(unittest.TestCase):
     def test_index_defines_roles_and_avoids_noise(self):
         index = (GENERAL / "templates/COWORKERS.template.md").read_text()
         self.assertLessEqual(len(index.splitlines()), 40)
-        for role in ("**Planner**", "**Executor**", "**Reviewer (optional)**"):
+        for role in ("**Planner**", "**Executor**", "**Reviewer (optional)**", "**Solo (opt-in)**"):
             self.assertIn(role, index)
         self.assertIn("core code", index)
         self.assertIn("harness-agnostic", index)
         workflow = (GENERAL / "WORKFLOW.md").read_text()
         self.assertIn("core/complex implementation", workflow)
         self.assertIn("harness-agnostic", workflow)
+        self.assertIn("`cowork` (default:", workflow)
+        self.assertIn("or `solo`", workflow)
         self.assertIn("Stay in the current checkout by default", workflow)
         self.assertIn("editable `.venv`", workflow)
+        task_tpl = (GENERAL / "templates/TASK.template.md").read_text()
+        self.assertIn("Mode: cowork / solo", task_tpl)
         for noise in ("v2", "docs/` or `notes/"):
             self.assertNotIn(noise, index)
 
@@ -174,6 +178,7 @@ class AssetTests(unittest.TestCase):
         for required in ("pi/README.md", "antigravity/README.md",
                          "codex/README.md", "claude-code/README.md", "AGENTS.md",
                          ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
+                         "Post-install quick-start", "Start fresh", "solo",
                          "<!-- blueberry:router:start -->",
                          "<!-- blueberry:router:end -->", "AGENTS.override.md",
                          "--path-format=absolute", "snapshot COWORKERS.md",

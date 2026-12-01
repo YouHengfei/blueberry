@@ -3,21 +3,22 @@
 ## Current state
 
 - Goal: (one sentence)
+- Mode: cowork / solo (default cowork)
 - State: ready / running / blocked / review / done / cancelled
-- Stage: (stage ID, or single_stage)
-- Planner: (acceptance-owner session ID)
-- Executors: (session ID + distinct work item)
+- Stage: (stage ID or single_stage)
+- Planner: (owner; or Owner in solo)
+- Executors: (session ID + work item; omit in solo)
 - Reviewer: (optional)
-- Next: (role/session — one actionable step)
+- Next: (owner — one actionable step)
 - Workspace: (real path; branch; tested revision)
-- Records: (task-workspace path to `.coworkers/tasks/<task_id>/README.md`)
-- Plan: (stage doc/section link; do not copy plan here)
+- Records: (path to `.coworkers/tasks/<task_id>/README.md`)
+- Plan: (stage link; do not copy plan here)
 - Blocked by / Unblock: (only when blocked)
 
 ## Scope and acceptance
 
-- Write scope & non-goals: (intended scope is not an active claim)
-- Acceptance: (observable checks, thresholds, exceptions)
+- Write scope & non-goals: (intended scope is not a claim)
+- Acceptance: (checks, thresholds, exceptions)
 - Planner-owned acceptance check (before `ready`): (plan/command, expected result, negative cases; WORKFLOW.md §2)
 - Dependencies: (register cross-task uses in `shared.md`)
 

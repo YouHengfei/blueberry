@@ -22,11 +22,11 @@ Copy to `.coworkers/tools/`.
 # Cross-task dashboard (read-only; json or text)
 python3 .coworkers/tools/coord.py status --format text
 
-# Create approved task board + record README + COWORKERS.md row
-python3 .coworkers/tools/coord.py init-task --task <id> --goal '<summary>' --planner <role/session>
+# Create approved task board + record README + COWORKERS.md row (--mode cowork|solo)
+python3 .coworkers/tools/coord.py init-task --task <id> --goal '<summary>' [--mode cowork|solo] --planner <role/session>
 
 # Fork baseline context into a new task (origin board stays untouched)
-python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> --goal '<summary>' --planner <role/session> [--context '<brief>'] [--copy-decisions]
+python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> --goal '<summary>' [--mode cowork|solo] --planner <role/session> [--context '<brief>'] [--copy-decisions]
 
 # Atomic append handoff/decision + optional state/next update (no full-file rewrite)
 python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> --state review --next '<owner — action>' --msg '<outcome>' --print-prompt

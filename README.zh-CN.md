@@ -72,7 +72,8 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 
 | 常见意图 | 典型交互与行为 |
 |---|---|
-| 启动 / 加入任务 | “作为 Executor 处理任务 `startup_latency`” 或直接输入 `/task startup_latency executor`。 |
+| 启动 / 加入任务（默认 Cowork） | “作为 Executor 处理任务 `startup_latency`” 或直接输入 `/task startup_latency executor`。 |
+| 单会话模式（Solo） | “新建 solo 任务 `fix_build` 来……” 或 `/task fix_build solo` — 单会话端到端完成，不拆分角色，仍保留任务板追踪与 `coord.py` 资源锁，随时可升级为 Cowork。 |
 | 分叉任务（Fork） | 使用 `/fork-task` 或 `coord.py fork-task` 将已有任务的上下文分叉为新任务（用于并行规划或尝试新方案），同时保持原任务板干净无污染。 |
 | 任务不明确 | Agent 列出相关已有任务、建议的新 `snake_case` 任务 ID，或进入仅讨论模式（绝不猜测最近修改的任务）。 |
 | 并行工作 | 默认留在当前 checkout；仅在并行编辑冲突或用户要求时创建独立 worktree，共享同一份 `coord.py` 状态。 |
@@ -97,7 +98,7 @@ Preserve existing instructions, boards, running work, reservations and evidence,
 including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
 Ask before editing a Git-tracked AGENTS.md or CLAUDE.md, resolving conflicts, creating tasks or migrating.
 Use local copies, not symlinks. Do not change global settings, run workloads/cleanup, or commit/push.
-Validate, report created/preserved/skipped items, and explain reload requirements.
+Validate, report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide.
 ```
 
 ## 更新已有安装

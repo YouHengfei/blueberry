@@ -569,6 +569,77 @@ class CoordinationTests(unittest.TestCase):
         same = self.cli("fork-task", "--from", "origin_task", "--task", "origin_task")
         self.assertEqual(same.returncode, 2, same.stderr)
 
+    def test_status_parses_bold_labels_backtick_state_and_status_alias(self):
+        self.store.update(
+            ".coworkers/state/tasks/styled_board.md",
+            "missing",
+            "# Task: styled_board\n\n## Snapshot\n\n"
+            "- **Status:** `running`\n"
+            "- **Stage:** 02_bisect\n"
+            "- **Next:** `Executor` — run canary\n"
+            "- **Purpose:** Isolate FP16 accuracy gap\n",
+        )
+        self.store.update(
+            ".coworkers/state/tasks/backtick_state.md",
+            "missing",
+            "# Task: backtick_state\n\n## Snapshot\n\n"
+            "- State: `review`\n"
+            "- Next: **important** verify diff\n",
+        )
+        summary = self.store.status()
+        by_id = {t["task"]: t for t in summary["tasks"]}
+        self.assertEqual(by_id["styled_board"]["state"], "running")
+        self.assertEqual(by_id["styled_board"]["stage"], "02_bisect")
+        self.assertEqual(by_id["styled_board"]["next"], "`Executor` — run canary")
+        self.assertEqual(by_id["backtick_state"]["state"], "review")
+        self.assertEqual(by_id["backtick_state"]["next"], "**important** verify diff")
+
+    def test_init_task_and_fork_task_solo_mode(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        # Default mode remains cowork.
+        cw = self.cli("init-task", "--task", "cw_task", "--goal", "Multi-agent feature", "--planner", "planner/agy-1")
+        self.assertEqual(cw.returncode, 0, cw.stderr)
+        self.assertEqual(json.loads(cw.stdout)["mode"], "cowork")
+        cw_board = self.store.snapshot(".coworkers/state/tasks/cw_task.md")["content"]
+        self.assertIn("- Mode: cowork", cw_board)
+        self.assertIn("- Executors:", cw_board)
+
+        # Opt-in solo mode keeps a task board without Planner/Executor split.
+        solo = self.cli("init-task", "--task", "solo_fix", "--mode", "solo",
+                        "--goal", "Fix flaky timeout in one session", "--owner", "solo/agy-1")
+        self.assertEqual(solo.returncode, 0, solo.stderr)
+        self.assertEqual(json.loads(solo.stdout)["mode"], "solo")
+        solo_board = self.store.snapshot(".coworkers/state/tasks/solo_fix.md")["content"]
+        self.assertIn("- Mode: solo", solo_board)
+        self.assertIn("- Owner: solo/agy-1", solo_board)
+        self.assertNotIn("- Executors:", solo_board)
+
+        # status --format text tags (solo) and leaves cowork clean.
+        st_text = self.cli("status", "--format", "text")
+        self.assertEqual(st_text.returncode, 0, st_text.stderr)
+        self.assertIn("solo_fix [ready] (solo)", st_text.stdout)
+        self.assertIn("cw_task [ready] stage=", st_text.stdout)
+
+        # fork-task inherits solo mode by default and can escalate to cowork with --mode cowork.
+        f_solo = self.cli("fork-task", "--from", "solo_fix", "--task", "solo_branch", "--owner", "solo/agy-2")
+        self.assertEqual(f_solo.returncode, 0, f_solo.stderr)
+        self.assertEqual(json.loads(f_solo.stdout)["mode"], "solo")
+        f_cw = self.cli("fork-task", "--from", "solo_fix", "--task", "cw_escalated",
+                        "--mode", "cowork", "--planner", "planner/agy-1")
+        self.assertEqual(f_cw.returncode, 0, f_cw.stderr)
+        self.assertEqual(json.loads(f_cw.stdout)["mode"], "cowork")
+        self.assertIn("- Executors:", self.store.snapshot(".coworkers/state/tasks/cw_escalated.md")["content"])
+
+        # Solo task supports milestone logging and clean close-task.
+        self.assertEqual(self.cli("handoff", "--task", "solo_fix", "--by", "solo/agy-1",
+                                  "--state", "running", "--msg", "Self-check pytest passed").returncode, 0)
+        closed = self.cli("close-task", "--task", "solo_fix", "--by", "solo/agy-1",
+                          "--verdict", "Self-check passed; no regressions")
+        self.assertEqual(closed.returncode, 0, closed.stderr)
+        self.assertIn("- State: done", self.store.snapshot(".coworkers/state/tasks/solo_fix.md")["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

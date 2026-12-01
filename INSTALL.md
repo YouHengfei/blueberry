@@ -174,6 +174,23 @@ to create, merge or preserve:
   any unresolved conflicts, and exact reload steps (`/reload` in Pi; `/skills reload` and
   `/skills` in `agy` CLI or **Customizations** in Antigravity App/IDE). Do not claim
   interactive harness behavior that was not exercised.
+- **Post-install quick-start (first-time setup only):** finish your Setup reply with a
+  short, skimmable quick-start card (in the user's language, ~15 lines, zero ongoing
+  prompt cost) covering:
+  - **Core concepts:** `Task` (one goal → `.coworkers/state/tasks/<id>.md` board +
+    `.coworkers/tasks/<id>/README.md` archive); `Stage` (optional milestone plan for large
+    tasks—skip for small/solo work); `Cowork` (default: `Planner` + `Executor` + optional
+    `Reviewer`) vs `Solo` (opt-in single-session ownership, still tracked on its board);
+    `Claims` (`coord.py` exclusive locks on shared GPUs/ports/scratch).
+  - **Starter actions:** inspect active work (`/task` or `python3 .coworkers/tools/coord.py status --format text`);
+    start a `cowork` task (*"Start task `<id>` as Planner to …"*, then `/task <id> executor`
+    in a second session); start a `solo` task (*"Start solo task `<id>` to …"* or
+    `/task <id> solo`); branch or clean (`/fork-task` for a parallel track with origin
+    untouched; `/local-tests-cleaner` for explicit cleanup).
+  - **Start fresh:** advise the user to open a **new session** for actual project work
+    (clean context without setup noise, and guarantees the newly installed router/skills
+    are loaded cleanly).
+  - **Full reference:** point to `.coworkers/WORKFLOW.md` (read on demand).
 
 ## Update procedure
 
@@ -195,7 +212,10 @@ Installed copies change only through this explicit comparison and merge flow:
    `Setup provenance` with the new source revision and asset list; refresh selective
    `info/exclude` entries if paths moved.
 4. **Verify and report:** run the verification checks from [Step 4](#4-verify-and-report)
-   and report applied, skipped and conflicting items with required reload commands.
+   and report applied, skipped and conflicting items with required reload commands (and
+   advise starting a fresh session if the router or skills changed). Skip repeating the
+   full first-time quick-start card; briefly note only newly added commands or skills
+   (for example `/fork-task` or `solo` mode).
 
 ## Uninstall procedure
 

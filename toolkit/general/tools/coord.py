@@ -32,6 +32,7 @@ TASK = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")
 SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 COMPONENT = re.compile(r"[A-Za-z0-9_.:-]+\Z")
 STATES = ("ready", "running", "blocked", "review", "done", "cancelled")
+MODES = ("cowork", "solo")
 
 
 class CoordinationError(Exception):
@@ -155,9 +156,23 @@ def _parse_task_fields(text):
     for line in text.splitlines():
         if line.startswith("## ") and fields:
             break
-        match = re.match(r"^- ([^:]+):\s*(.*)$", line)
-        if match:
-            fields[match.group(1).strip()] = match.group(2).strip()
+        if not line.startswith("- ") or ":" not in line:
+            continue
+        raw_key, raw_val = line[2:].split(":", 1)
+        key_s = raw_key.strip()
+        val = raw_val.strip()
+        if key_s.startswith("**") and not key_s.endswith("**") and val.startswith("**"):
+            val = val[2:].lstrip()
+        key = key_s.strip("*_` ")
+        if not key:
+            continue
+        if key in ("State", "Status") and len(val) >= 2 and val.startswith("`") and val.endswith("`"):
+            val = val[1:-1].strip()
+        fields[key] = val
+    if "State" not in fields and "Status" in fields:
+        fields["State"] = fields["Status"]
+    if "Goal" not in fields and "Purpose" in fields:
+        fields["Goal"] = fields["Purpose"]
     return fields
 
 
@@ -223,7 +238,9 @@ def _extract_section_bullets(text, heading):
     return [line for line in lines[start + 1 : end] if line.startswith("- ")]
 
 
-def _render_task_board(task, goal, planner, workspace, forked_from=None, context=None, copied_decisions=()):
+def _render_task_board(task, goal, planner, workspace, mode="cowork", forked_from=None, context=None, copied_decisions=()):
+    if mode not in MODES:
+        raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
     fork_line = f"- Forked from: {forked_from}\n" if forked_from else ""
     deps_line = (
         f"- Dependencies: forked from `{forked_from}` (origin board unchanged; register cross-task uses in `shared.md`)\n\n"
@@ -234,24 +251,36 @@ def _render_task_board(task, goal, planner, workspace, forked_from=None, context
     if forked_from and context:
         decision_lines.append(f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {planner} — forked from `{forked_from}`: {context}")
     decisions_body = ("\n".join(decision_lines) + "\n\n") if decision_lines else "\n"
+    if mode == "solo":
+        role_block = (
+            f"- Owner: {planner}\n"
+            f"- Next: {planner} — execute and log milestones\n"
+        )
+        check_line = "- Acceptance check: (plan/command, expected result, negative cases; label self-checks)\n"
+    else:
+        role_block = (
+            f"- Planner: {planner}\n"
+            "- Executors: (unassigned)\n"
+            "- Reviewer: (optional)\n"
+            f"- Next: {planner} — define plan and acceptance checks\n"
+        )
+        check_line = "- Planner-owned acceptance check (before `ready`): (plan/command, expected result, negative cases; WORKFLOW.md §2)\n"
     return (
         f"# Task: {task}\n\n"
         "## Current state\n\n"
         f"- Goal: {goal}\n"
         f"{fork_line}"
+        f"- Mode: {mode}\n"
         "- State: ready\n"
         "- Stage: single_stage\n"
-        f"- Planner: {planner}\n"
-        "- Executors: (unassigned)\n"
-        "- Reviewer: (optional)\n"
-        f"- Next: {planner} — define plan and acceptance checks\n"
+        f"{role_block}"
         f"- Workspace: {workspace}\n"
         f"- Records: .coworkers/tasks/{task}/README.md\n"
         "- Plan: (inline or stage link)\n\n"
         "## Scope and acceptance\n\n"
         "- Write scope & non-goals: (intended scope is not an active claim)\n"
         "- Acceptance: (observable checks, thresholds, exceptions)\n"
-        "- Planner-owned acceptance check (before `ready`): (plan/command, expected result, negative cases; WORKFLOW.md §2)\n"
+        f"{check_line}"
         f"{deps_line}"
         "## Open questions\n\n"
         "## Decisions\n\n"
@@ -481,20 +510,25 @@ class Store:
                 if raw is None:
                     continue
                 fields = _parse_task_fields(raw.decode())
+                mode_raw = fields.get("Mode", "cowork").strip("` ").lower()
                 tasks.append({
                     "task": entry.stem,
+                    "mode": mode_raw if mode_raw in MODES else "cowork",
                     "state": fields.get("State", ""),
                     "stage": fields.get("Stage", ""),
                     "next": fields.get("Next", ""),
+                    "owner": fields.get("Owner", ""),
                     "planner": fields.get("Planner", ""),
                     "executors": fields.get("Executors", ""),
                     "blocked": fields.get("Blocked by / Unblock", ""),
                 })
         return {"root": str(self.root), "tasks": tasks, "claims": claims}
 
-    def init_task(self, task, goal, planner="(unassigned)", workspace="(current workspace)", purpose=None):
+    def init_task(self, task, goal, planner="(unassigned)", workspace="(current workspace)", purpose=None, mode="cowork"):
         """Create task state board, durable README (if absent), and append COWORKERS.md row."""
         check_task(task)
+        if mode not in MODES:
+            raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
         cell(goal)
         cell(planner)
         cell(workspace)
@@ -502,7 +536,7 @@ class Store:
         if self.read("COWORKERS.md") is None:
             raise CoordinationError("COWORKERS.md missing; run approved setup first")
         board = f".coworkers/state/tasks/{task}.md"
-        result = self.update(board, "missing", _render_task_board(task, goal, planner, workspace))
+        result = self.update(board, "missing", _render_task_board(task, goal, planner, workspace, mode=mode))
         record_rel = f".coworkers/tasks/{task}/README.md"
         record_path = self.safe_path(record_rel, create_parents=True)
         record_created = False
@@ -526,11 +560,11 @@ class Store:
             if f"| {task} |" not in text:
                 updated = _append_index_row(text, row)
                 self.replace("COWORKERS.md", updated.encode("utf-8"))
-        return {"task": task, "board": board, "record": record_rel,
+        return {"task": task, "mode": mode, "board": board, "record": record_rel,
                 "record_created": record_created, "revision": result["revision"]}
 
     def fork_task(self, source, task, goal=None, planner="(unassigned)", workspace=None,
-                  purpose=None, context=None, copy_decisions=False):
+                  purpose=None, context=None, copy_decisions=False, mode=None):
         """Fork reusable baseline context from source into a new task; origin stays untouched."""
         check_task(source)
         check_task(task)
@@ -543,6 +577,10 @@ class Store:
             raise CoordinationError(f"source task state board missing: {source}")
         source_text = source_raw.decode()
         fields = _parse_task_fields(source_text)
+        source_mode = fields.get("Mode", "cowork").strip("` ").lower()
+        resolved_mode = mode if mode is not None else (source_mode if source_mode in MODES else "cowork")
+        if resolved_mode not in MODES:
+            raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
         resolved_goal = goal if goal is not None else (fields.get("Goal") or f"Fork of {source}")
         resolved_workspace = workspace if workspace is not None else (fields.get("Workspace") or "(current workspace)")
         cell(resolved_goal)
@@ -554,7 +592,7 @@ class Store:
         copied = _extract_section_bullets(source_text, "## Decisions") if copy_decisions else []
         board = f".coworkers/state/tasks/{task}.md"
         rendered = _render_task_board(
-            task, resolved_goal, planner, resolved_workspace,
+            task, resolved_goal, planner, resolved_workspace, mode=resolved_mode,
             forked_from=source, context=context, copied_decisions=copied,
         )
         result = self.update(board, "missing", rendered)
@@ -578,9 +616,9 @@ class Store:
             if f"| {task} |" not in text:
                 updated = _append_index_row(text, row)
                 self.replace("COWORKERS.md", updated.encode("utf-8"))
-        return {"source": source, "task": task, "board": board, "record": record_rel,
-                "record_created": record_created, "decisions_copied": len(copied),
-                "revision": result["revision"]}
+        return {"source": source, "task": task, "mode": resolved_mode, "board": board,
+                "record": record_rel, "record_created": record_created,
+                "decisions_copied": len(copied), "revision": result["revision"]}
 
     def record_entry(self, task, kind, actor, message, state=None, next_action=None,
                      stage=None, blocker=None, print_prompt=False):
@@ -700,8 +738,9 @@ def format_status_text(data):
     if not data["tasks"]:
         lines.append("  (none)")
     for t in data["tasks"]:
+        mode_tag = " (solo)" if t.get("mode") == "solo" else ""
         extra = f" | blocked: {t['blocked']}" if t["blocked"] else ""
-        lines.append(f"  - {t['task']} [{t['state'] or '?'}] stage={t['stage'] or '?'} | next: {t['next'] or '?'}{extra}")
+        lines.append(f"  - {t['task']} [{t['state'] or '?'}]{mode_tag} stage={t['stage'] or '?'} | next: {t['next'] or '?'}{extra}")
     lines.append("Claims:")
     if not data["claims"]:
         lines.append("  (none)")
@@ -736,14 +775,16 @@ def main(argv=None):
     p_init = commands.add_parser("init-task")
     p_init.add_argument("--task", required=True)
     p_init.add_argument("--goal", required=True)
-    p_init.add_argument("--planner", default="(unassigned)")
+    p_init.add_argument("--mode", choices=MODES, default="cowork", help="cowork (default) or solo")
+    p_init.add_argument("--planner", "--owner", dest="planner", default="(unassigned)", help="planner or solo owner label")
     p_init.add_argument("--workspace", default="(current workspace)")
     p_init.add_argument("--purpose", default=None)
     p_fork = commands.add_parser("fork-task")
     p_fork.add_argument("--from", dest="source", required=True, help="existing source task ID (read-only)")
     p_fork.add_argument("--task", required=True, help="new snake_case task ID")
     p_fork.add_argument("--goal", default=None, help="new goal (defaults to source goal)")
-    p_fork.add_argument("--planner", default="(unassigned)")
+    p_fork.add_argument("--mode", choices=MODES, default=None, help="cowork or solo (defaults to source mode)")
+    p_fork.add_argument("--planner", "--owner", dest="planner", default="(unassigned)", help="planner or solo owner label")
     p_fork.add_argument("--workspace", default=None, help="workspace override (defaults to source workspace)")
     p_fork.add_argument("--purpose", default=None)
     p_fork.add_argument("--context", default=None, help="distilled context brief carried from source task")
@@ -782,12 +823,12 @@ def main(argv=None):
                 print(format_status_text(result))
                 return 0
         elif args.command == "init-task":
-            result = store.init_task(args.task, args.goal, args.planner, args.workspace, args.purpose)
+            result = store.init_task(args.task, args.goal, args.planner, args.workspace, args.purpose, mode=args.mode)
         elif args.command == "fork-task":
             result = store.fork_task(
                 args.source, args.task, goal=args.goal, planner=args.planner,
                 workspace=args.workspace, purpose=args.purpose,
-                context=args.context, copy_decisions=args.copy_decisions,
+                context=args.context, copy_decisions=args.copy_decisions, mode=args.mode,
             )
         elif args.command == "close-task":
             result = store.close_task(args.task, args.by, args.verdict, args.outcome, args.disposition, args.record)
