@@ -28,20 +28,7 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
 User/task-driven evolution is future-facing: observed friction → proposed change →
 human approval → explicit merge → validation. Do not infer permanent rules silently.
 
-```mermaid
-flowchart TD
-    U["User intent"] --> R["Tiny router (AGENTS.md) → COWORKERS.md"]
-    R --> Q{"Task clear?"}
-    Q -- "No" --> A["Ask: existing task / new task / discussion-only"]
-    A --> U
-    Q -- "Yes (load selected task only)" --> T1["Active task (any harness)\nPlanner: design, core code, checks\nExecutor: delegated slices, tests, runs"]
-    Q -. "Optional parallel session" .-> T2["Parallel session\n(disjoint task or slice)"]
-    T1 -. "coord.py (atomic handoff & claims)" .-> S[("Shared state & claims\n.coworkers/state/")]
-    T2 -. "coord.py (atomic handoff & claims)" .-> S
-    T1 --> G{"Planner / user acceptance?"}
-    G -- "Revise" --> T1
-    G -- "Accept" --> C["Close task: durable README.md + explicit cleanup"]
-```
+![blueberry architecture overview](assets/blueberry_v1.jpeg)
 
 ## Layout in an adopting project
 

@@ -97,8 +97,8 @@ class AssetTests(unittest.TestCase):
         self.assertIn("Low contextual aggressiveness", readme)
         self.assertNotIn("Low prompt intrusion", readme)
         self.assertNotIn("No ownership of a project's", readme)
-        self.assertIn("flowchart TD", readme)
-        self.assertIn("parallel session", readme)
+        self.assertIn("assets/blueberry_v1.jpeg", readme)
+        self.assertTrue((ROOT / "assets/blueberry_v1.jpeg").is_file())
         for section in ("Update an installation", "Uninstall"):
             self.assertIn(f"## {section}", readme)
         self.assertEqual(readme.count("is missing or ambiguous"), 3, "setup/update/uninstall prompts must ask first")
@@ -209,7 +209,7 @@ class AssetTests(unittest.TestCase):
             "[English](README.md)",
             "examples/README.md",
             "https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md",
-            "flowchart TD",
+            "assets/blueberry_v1.jpeg",
         ):
             self.assertIn(required, zh)
         self.assertEqual(zh.count("缺失或不明确"), 3, "Chinese README prompts must preserve ask-first guards")
