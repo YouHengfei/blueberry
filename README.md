@@ -6,29 +6,45 @@ A private, lightweight, agent-first workflow kit for infrastructure development.
 Reusable prompts, Markdown templates, explicit skills and a small coordination
 helper—not an agent runtime, installer, scheduler or project-profile collection.
 
+![blueberry architecture overview](assets/blueberry_v1.jpeg)
+
+## Features
+
+- **Cowork (default) & Solo modes:** Coordinate `Planner ↔ Executor (+ Reviewer)` across
+  multiple sessions/harnesses, or opt into `Solo` mode when one session owns a task
+  end-to-end on its own traceable board.
+- **Seamless session resume & cross-harness handoff:** Because each task persists its
+  current state, `Next` action, key decisions, tested revision, and evidence paths on
+  disk, any fresh session—even on a different model or harness—can pick up immediately
+  via `/task <id> <role|solo>` without re-explaining history.
+- **Cross-harness, zero-daemon coordination (`coord.py`):** Share one plain-Markdown
+  store across Pi, Antigravity, Codex CLI, and Claude Code with a stdlib Python CLI
+  (`status`, `init-task`, `handoff`, `decide`, `close-task`) providing atomic updates
+  and exclusive GPU/port/workspace claims.
+- **Clean task forking (`/fork-task`):** Branch verified baseline context and decisions
+  into a new parallel or exploratory task while leaving the original task board and
+  active claims untouched.
+- **Explicit lifecycle & cleanup skills (`/task`, `/local-tests-cleaner`):** Bind any
+  session to one task without loading unrelated boards, close tasks into durable
+  `README.md` archives with evidence tables, and clean scratch explicitly while
+  protecting registered baselines.
+
 ## Design philosophy
 
-- **Human-in-the-loop:** ask at ambiguity, scope/risk changes, ownership conflicts,
-  destructive retirement, acceptance and publication—not before every routine step.
-- **Readable:** a small current snapshot, actionable next step and useful final task
-  narrative; append history with the newest entry at the bottom.
-- **Low contextual aggressiveness:** load a short router, then the selected task and
-  relevant plan/evidence—never every board, role manual or raw log into every request.
-- **Task isolation, shared coordination:** roles belong to tasks, not singleton
-  project positions. Share only reservations, dependencies and project pointers.
-- **Local-first:** checkpoint experiments locally; prepare reviewed publication
-  history later. Local records and Git history are not secret stores.
-- **Evidence and closure:** distinguish passing checks, failures, accepted exceptions
-  and uncertainty. Completion includes a readable summary and artifact disposition.
-- **Small mechanisms:** automate atomic updates, not judgment. No daemon, database,
-  automatic job control, silent cleanup or self-modification of instructions.
-- **Project-neutral:** no vendor, machine, model or repository profiles. Existing
-  project rules and documentation structure remain authoritative in their project.
+- **Low contextual aggressiveness:** Keep a tiny always-on router (≤110 words) and load
+  only the selected task and active plan—never every board, role manual, or raw log into
+  every request.
+- **Human-in-the-loop at real gates:** Ask on ambiguity, scope/risk changes, ownership
+  conflicts, destructive retirement, acceptance, and publication—not before routine steps.
+- **Task isolation, shared coordination:** Roles belong to tasks (not global singleton
+  positions) and stay harness-agnostic; across tasks, share only atomic claims,
+  dependencies, and project pointers.
+- **Readable evidence & small mechanisms:** Bottom-latest logs, clear pass/fail/exception
+  records, and deterministic file-locking tools instead of daemons, databases, automatic
+  job control, or silent rule rewrites.
 
-User/task-driven evolution is future-facing: observed friction → proposed change →
-human approval → explicit merge → validation. Do not infer permanent rules silently.
-
-![blueberry architecture overview](assets/blueberry_v1.jpeg)
+Workflow evolution stays explicit: observed friction → proposed change → human approval →
+explicit merge → validation. Do not infer permanent rules silently.
 
 ## Layout in an adopting project
 
