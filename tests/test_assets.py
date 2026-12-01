@@ -178,7 +178,7 @@ class AssetTests(unittest.TestCase):
         for required in ("pi/README.md", "antigravity/README.md",
                          "codex/README.md", "claude-code/README.md", "AGENTS.md",
                          ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
-                         "Post-install quick-start", "Start fresh", "solo",
+                         "Post-install quick-start", "Start fresh", "Response language", "solo",
                          "<!-- blueberry:router:start -->",
                          "<!-- blueberry:router:end -->", "AGENTS.override.md",
                          "--path-format=absolute", "snapshot COWORKERS.md",
@@ -212,7 +212,8 @@ class AssetTests(unittest.TestCase):
             "flowchart TD",
         ):
             self.assertIn(required, zh)
-        self.assertEqual(zh.count("is missing or ambiguous"), 3, "Chinese README prompts must preserve ask-first guards")
+        self.assertEqual(zh.count("缺失或不明确"), 3, "Chinese README prompts must preserve ask-first guards")
+        self.assertEqual(zh.count("全程使用简体中文回复"), 3, "Chinese README prompts must request Chinese replies")
 
         shared_example = (ROOT / "examples/shared.example.md").read_text()
         claims = coord.parse_claims(shared_example)

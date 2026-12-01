@@ -21,6 +21,10 @@ for copy-paste prompts and [toolkit/README.md](toolkit/README.md) for the generi
   `~/.gemini/`, `~/.codex/`, `~/.claude/`), modify tracked `.gitignore`, start/stop jobs,
   run cleanup, migrate a live board silently, or commit/push during setup, update or
   uninstall. Reading or installing a skill never authorizes invoking it.
+- **Response language:** reply (including confirmation questions, reports and quick-start
+  guidance) in the language explicitly requested by the user's prompt—or, if unspecified,
+  match the language the prompt is written in—while keeping file paths, CLI commands, and
+  harness/skill identifiers verbatim.
 
 ## Harness and asset matrix
 
@@ -175,8 +179,9 @@ to create, merge or preserve:
   `/skills` in `agy` CLI or **Customizations** in Antigravity App/IDE). Do not claim
   interactive harness behavior that was not exercised.
 - **Post-install quick-start (first-time setup only):** finish your Setup reply with a
-  short, skimmable quick-start card (in the user's language, ~15 lines, zero ongoing
-  prompt cost) covering:
+  short, skimmable quick-start card (~15 lines, zero ongoing prompt cost, following the
+  [Response language](#core-contract) rule—e.g. Simplified Chinese when prompted in
+  Chinese) covering:
   - **Core concepts:** `Task` (one goal → `.coworkers/state/tasks/<id>.md` board +
     `.coworkers/tasks/<id>/README.md` archive); `Stage` (optional milestone plan for large
     tasks—skip for small/solo work); `Cowork` (default: `Planner` + `Executor` + optional

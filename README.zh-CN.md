@@ -91,14 +91,14 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 在目标项目中打开你的编码 Agent，直接发送以下提示词即可完成接入：
 
 ```text
-Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Setup procedure.
-Set up blueberry in the current project for the current agent harness (or specify pi / antigravity / codex / claude-code).
-If the source, current project root, or target harness is missing or ambiguous, ask first; never guess or proceed.
-Preserve existing instructions, boards, running work, reservations and evidence,
-including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
-Ask before editing a Git-tracked AGENTS.md or CLAUDE.md, resolving conflicts, creating tasks or migrating.
-Use local copies, not symlinks. Do not change global settings, run workloads/cleanup, or commit/push.
-Validate, report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide.
+请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并严格按照其中的 Setup procedure 执行。
+请在当前项目中为当前编码 Harness 接入 blueberry（也可明确指定 pi / antigravity / codex / claude-code）。
+如果 blueberry 源码路径、当前项目根目录或目标 Harness 缺失或不明确，先询问我确认，绝不猜测或擅自继续。
+请完整保留项目现有的说明文档、任务板、运行中的作业、资源声明和实验证据，包括 AGENTS.md、CLAUDE.md、.agents/、.pi/ 和 .claude/ 中与 blueberry 无关的其他配置。
+修改已被 Git 跟踪的 AGENTS.md 或 CLAUDE.md、处理冲突、新建任务或迁移旧任务板之前，必须先向我确认。
+仅使用本地文件拷贝，不要创建软链接（symlink）；不要修改全局配置、不要修改被 Git 跟踪的 .gitignore、不要启动/停止作业、不要执行清理，也不要 commit/push。
+完成后请做完整性校验，报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（建议我新开一个会话开始正式工作）。
+全程使用简体中文回复（包括确认问题、安装报告和快速上手指南；命令、路径与标识符保留原文）。
 ```
 
 ## 更新已有安装
@@ -106,15 +106,12 @@ Validate, report created/preserved/skipped items, explain reload requirements, a
 已拷贝到本地项目的文件不会随 `git pull` 自动变化，需通过显式 [更新流程](INSTALL.md#update-procedure) 对比合并：
 
 ```text
-Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Update procedure for
-the current project and its installed harness(es).
-If the source, project root, or harness is missing or ambiguous, or no installation exists, ask first.
-Compare each installed asset with the source; propose an additive merge that preserves
-local modifications, unrelated instructions and other harness resources (including
-clean migration from legacy .pi/APPEND_SYSTEM.md or .pi/skills/ copies after approval).
-Layout/board changes require the documented paused-writer migration; never mix a new
-cleaner with an unmigrated live board. Do not run workloads, cleanup or commit/push.
-Report applied, skipped and conflicting changes with required reload steps.
+请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并按照其中的 Update procedure 更新当前项目及其已安装的 Harness。
+如果源码路径、项目根目录或目标 Harness 缺失或不明确，或当前项目尚未安装 blueberry，先询问我确认。
+请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md 或 .pi/skills/，须经批准后再平滑迁移）。
+如涉及目录结构或任务板格式变更，必须走文档化的停写窗口迁移流程；切勿将新版清理技能混用于未迁移的实时任务板。不要运行作业、不要执行清理，也不要 commit/push。
+请报告已更新、已跳过和存在冲突的项目、所需的重载步骤，并简要说明本次新增的命令或技能。
+全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
 
 ## 卸载安装
@@ -122,14 +119,12 @@ Report applied, skipped and conflicting changes with required reload steps.
 遵循 [卸载流程](INSTALL.md#uninstall-procedure)，仅移除 blueberry 自身的安装文件，默认完整保留项目任务历史和证据：
 
 ```text
-Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Uninstall procedure to remove the
-blueberry installation from the current project for the requested harness(es).
-If the source, project root, or harness is missing or ambiguous, ask first; inventory installed pieces before deleting.
-Remove only installed blueberry router blocks, skills, prompts, helper and workflow;
-revert only blueberry-added ignore rules for deleted assets (keeping preserved state excluded). Restore anything ambiguous by asking.
-Preserve COWORKERS.md, .coworkers/ records and state, local_tests and evidence by
-default; deleting them requires explicit approval. Never stop jobs or delete evidence.
-Validate and report removed, preserved and leftover items.
+请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并按照其中的 Uninstall procedure，从当前项目中卸载指定 Harness 的 blueberry 安装文件。
+如果源码路径、项目根目录或目标 Harness 缺失或不明确，先询问我确认；删除前先列出完整安装清单。
+仅移除 blueberry 安装的路由标记块、技能、提示词、协调脚本和工作流文档；在 info/exclude 中仅撤销已删除资产对应的 blueberry 排除规则（保留仍存在的未跟踪状态文件的排除项）。遇到不明确内容先询问后再恢复。
+默认完整保留 COWORKERS.md、.coworkers/ 下的任务记录与状态、local_tests 以及所有实验证据；如需删除这些内容必须另行获得明确批准。绝不停止运行中的作业或删除证据。
+完成后请校验并报告已移除、已保留和遗留的条目。
+全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
 
 ## 验证与兼容性
