@@ -1,6 +1,6 @@
 # Worked Multi-Task & Multi-Agent Example
 
-[English README](../README.md) | [简体中文 README](../README.zh-CN.md) | [INSTALL.md](../INSTALL.md)
+[English README](../README.md) | [简体中文 README](../README.zh-CN.md) | [Quick Start](../QUICKSTART.md) | [快速上手](../QUICKSTART.zh-CN.md) | [INSTALL.md](../INSTALL.md)
 
 This directory contains a complete, project-neutral example of how `blueberry` looks in
 an adopting infrastructure repository when **two tasks** (`startup_latency` and

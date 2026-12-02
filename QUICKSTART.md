@@ -1,0 +1,185 @@
+# blueberry Quick Start
+
+[English](QUICKSTART.md) | [简体中文](QUICKSTART.zh-CN.md) | [README](README.md) | [Worked Examples](examples/README.md)
+
+A 5-minute practical guide to using `blueberry` day-to-day—how to think about it, what to
+type, and how to avoid the most common pitfalls.
+
+---
+
+## 1. 60-Second Mental Model
+
+`blueberry` keeps agent context small by storing project state in plain Markdown files and
+loading **only the task you select**:
+
+| Concept | What it is | Where it lives |
+|---|---|---|
+| **Task** | One concrete goal with live state, decisions, handoffs, and a final archive. | `.coworkers/state/tasks/<id>.md` (live board)<br>`.coworkers/tasks/<id>/README.md` (durable archive) |
+| **Stage** | Optional detailed plan/findings file for large multi-step tasks. Skip it for small or `solo` tasks. | `.coworkers/tasks/<id>/stages/NN_*.md` |
+| **Cowork (default) vs Solo** | **Cowork:** `Planner` + `Executor` (+ optional `Reviewer`) across sessions/models.<br>**Solo (opt-in):** one session owns a task end-to-end on its own traceable board. | Recorded as `Mode: cowork` or `Mode: solo` in the task board |
+| **Claims** | Exclusive, all-or-nothing locks on shared GPUs, TCP ports, or scratch dirs across concurrent sessions. | `.coworkers/state/shared.md` (managed by `coord.py`) |
+
+---
+
+## 2. Install & Start a Fresh Session
+
+1. **Install into your repository:** Open your coding agent (`Pi`, `Antigravity`,
+   `Codex CLI`, or `Claude Code`) in the target project and paste the **Setup prompt**
+   from [README.md](README.md#give-this-prompt-to-your-agent).
+2. **Reload skills/rules if needed:**
+   - **Pi:** `/reload` (and `/trust` or `--approve` if prompted)
+   - **Antigravity:** `/skills reload` (CLI) or **Customizations** (App/IDE)
+   - **Codex CLI / Claude Code:** start a fresh session
+3. **Open a fresh session for real work:** Starting a new chat after setup gives your
+   agent a clean context window (no installation chatter) and guarantees the newly
+   installed router and skills are active.
+
+---
+
+## 3. Five Everyday Workflows
+
+### Workflow A — Solo Task (1 session, zero role ceremony)
+
+Best for focused bug fixes, small features, or quick experiments where you don't need to
+split Planner and Executor—yet still want a traceable board and safe `coord.py` claims.
+
+**What you type:**
+
+```text
+Start a solo task `fix_retry_timeout` to cap HTTP retries at 3s and add a regression test.
+```
+
+*(Or bind an existing solo task directly with `/task fix_retry_timeout solo`.)*
+
+**What happens:**
+- The agent creates the task board with `Mode: solo` and `Owner: solo/<session>` (no empty
+  `Executors` split, no stage file needed).
+- It logs concise milestones and self-checks on the board and still uses `coord.py claim`
+  if touching shared GPUs/ports.
+- If the task grows bigger later, you can escalate to `cowork` anytime or branch via
+  `/fork-task`.
+
+---
+
+### Workflow B — Cowork Across 2 Sessions (Default for Complex / GPU Work)
+
+Best for infrastructure changes, performance tuning, or long test/benchmark runs where
+splitting thinking from execution saves time and cost.
+
+> **Recommended model pairing (quality, speed & cost balance):**
+> - **Planner → high-reasoning model in high-thinking mode** (e.g., high-thinking
+>   Gemini / Claude Opus / Codex reasoning models): collaborates with you on scope and
+>   architecture, writes tricky/core code when appropriate, sets Planner-owned acceptance
+>   checks, publishes an executable plan to the task board, and audits Executor diffs and
+>   evidence.
+> - **Executor → faster, lower-cost model or low-thinking mode** (e.g., DeepSeek / GLM /
+>   Flash / low-thinking tiers): executes bounded implementation slices, runs iterative
+>   build/test/benchmark loops quickly and cheaply, and reports logs/metrics back.
+> - **Reviewer (optional) → independent second model** to audit risky diffs or core code.
+>
+> Roles are completely harness-agnostic—for example, Planner in Antigravity or Claude Code
+> and Executor in Codex CLI or Pi share the exact same `.coworkers/` store.
+
+**Step 1 — Terminal A (Planner):**
+
+```text
+Start task `startup_latency` as Planner to cut cold-start load time below 12s without changing checkpoint format.
+```
+
+Planner aligns the plan with you, implements core code (if appropriate), adds/verifies
+the acceptance test, and hands off via `coord.py handoff --print-prompt`.
+
+**Step 2 — Terminal B (Executor):**
+
+```text
+/task startup_latency executor
+```
+
+*(In Codex CLI, invoke `$task`.)* Executor reads **only** `startup_latency.md`, claims
+GPU/ports atomically via `coord.py claim`, runs benchmarks/tests, releases claims when
+jobs exit, and hands evidence back (`State: review`).
+
+**Step 3 — Terminal A (Planner):**
+Ask Planner to review the Executor's diff and evidence, accept (or request revisions),
+finalize `.coworkers/tasks/startup_latency/README.md`, and run `coord.py close-task`.
+
+---
+
+### Workflow C — Seamless Session Resume (or Cross-Harness Handoff)
+
+Context window full? Session crashed? Switching from one harness/model to another?
+
+1. Open a fresh session and check active work in one read-only shot:
+   ```bash
+   python3 .coworkers/tools/coord.py status --format text
+   ```
+2. Bind the new session to the task:
+   ```text
+   /task startup_latency planner
+   ```
+   *(Or `/task fix_retry_timeout solo` for a solo task.)*
+
+Because the board stores the current `State`, `Next` action, key `Decisions`, tested Git
+revision, and evidence log paths, the new session picks up immediately—no re-explaining
+history.
+
+---
+
+### Workflow D — Fork a Task Cleanly (`/fork-task`)
+
+Discovered a separate bug, a risky alternative design, or want a second Planner track
+without polluting a clean, converging task?
+
+```text
+/fork-task startup_latency startup_latency_async "Prototype async prefetch without touching main loader"
+```
+
+- Runs `coord.py fork-task`, carrying over workspace info and distilled context (plus
+  `--copy-decisions` when useful).
+- **The origin task board, origin `README.md`, and active claims stay byte-for-byte
+  untouched.**
+
+---
+
+### Workflow E — Close & Clean Up Safely
+
+1. **Close:** Record the acceptance verdict, reproduction steps, and artifact disposition
+   in `.coworkers/tasks/<id>/README.md`, release any active claims, and let Planner/Owner
+   run `coord.py close-task`.
+2. **Clean scratch (explicit only):** When ready to reclaim disk space, invoke:
+   ```text
+   /local-tests-cleaner task startup_latency
+   ```
+   Low-risk superseded/failed runs are cleaned while protected baselines in `shared.md`
+   and durable `.coworkers/tasks/<id>/README.md` archives are always preserved.
+
+---
+
+## 4. Command Cheat Sheet
+
+| Action | Pi | Antigravity | Codex CLI | Claude Code |
+|---|---|---|---|---|
+| Bind task & role/solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
+| Fork task cleanly | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
+| Clean scratch & compact board | `/skill:local-tests-cleaner` | `/local-tests-cleaner` | `$local-tests-cleaner` | `/local-tests-cleaner` |
+| Cross-task status dashboard | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
+
+---
+
+## 5. Five Common Pitfalls (Do / Don't)
+
+| Don't | Do instead |
+|---|---|
+| Leave the task ambiguous and let the agent guess the most recently edited board. | Name the task explicitly or run `/task` to pick from active tasks (or choose discussion-only). |
+| Hand-edit claim rows in `shared.md` or delete `.coworkers/state/locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release`; lock files are persistent by design. |
+| Create a linked Git worktree for every task by default. | Stay in the current checkout for single-goal work; use a linked worktree only when parallel edits collide (note: editable `.venv` installs are not isolated across worktrees). |
+| Cram two unrelated goals or two Planners onto one task board. | Keep one Planner per task and use `/fork-task` (or a second task) for parallel planning or detours. |
+| Expect `git pull` in your `blueberry` clone to update adopting projects. | Run the explicit [Update prompt](README.md#update-an-installation) so local customizations and live boards are preserved safely. |
+
+---
+
+## Next Steps
+
+- Browse a complete two-task example with populated files: [examples/README.md](examples/README.md)
+- Read the full on-demand workflow rules: [toolkit/general/WORKFLOW.md](toolkit/general/WORKFLOW.md)
+- Check `coord.py` CLI flags and exit codes: [toolkit/general/tools/README.md](toolkit/general/tools/README.md)

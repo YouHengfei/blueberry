@@ -1,6 +1,6 @@
 # blueberry
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [Quick Start](QUICKSTART.md) | [Examples](examples/README.md)
 
 A private, lightweight, agent-first workflow kit for infrastructure development.
 Reusable prompts, Markdown templates, explicit skills and a small coordination
@@ -13,6 +13,10 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
 - **Cowork (default) & Solo modes:** Coordinate `Planner ↔ Executor (+ Reviewer)` across
   multiple sessions/harnesses, or opt into `Solo` mode when one session owns a task
   end-to-end on its own traceable board.
+- **Model-tiered Cowork (quality, speed & cost balance):** Pair a high-reasoning model
+  (high thinking effort) as **Planner**—co-designing plans with you, publishing
+  executable tasks, and reviewing Executor state/evidence—with faster, lower-cost models
+  (or low-thinking mode) as **Executors** for bounded slices, test loops, and benchmarks.
 - **Seamless session resume & cross-harness handoff:** Because each task persists its
   current state, `Next` action, key decisions, tested revision, and evidence paths on
   disk, any fresh session—even on a different model or harness—can pick up immediately
@@ -87,7 +91,8 @@ and [harness notes](toolkit/specific/agent-specific/README.md):
 
 ## User guide
 
-Start with the [workflow guide](toolkit/general/WORKFLOW.md) or browse the
+New to `blueberry`? Follow the **[5-minute Quick Start](QUICKSTART.md)**, read the
+[workflow guide](toolkit/general/WORKFLOW.md), or browse the
 [populated multi-task examples](examples/README.md) (sample `COWORKERS.md`, `shared.md`
 claims, multi-agent handoff log, and closed task `README.md`). Typical requests:
 

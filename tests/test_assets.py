@@ -249,9 +249,37 @@ class AssetTests(unittest.TestCase):
         for section in ("## Validation", "## Evidence manifest", "## Closure"):
             self.assertIn(section, record_example)
 
+    def test_quickstart_guides_cover_core_workflows(self):
+        readme = (ROOT / "README.md").read_text()
+        self.assertIn("QUICKSTART.md", readme)
+        self.assertIn("Model-tiered Cowork", readme)
+        zh_readme = (ROOT / "README.zh-CN.md").read_text()
+        self.assertIn("QUICKSTART.zh-CN.md", zh_readme)
+        self.assertIn("分档模型协同", zh_readme)
+
+        qs_en = (ROOT / "QUICKSTART.md").read_text()
+        for required in (
+            "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
+            "Mode: solo", "Recommended model pairing", "fresh session",
+            "/task ", "/fork-task", "/local-tests-cleaner",
+            "coord.py status --format text",
+        ):
+            self.assertIn(required, qs_en)
+
+        qs_zh = (ROOT / "QUICKSTART.zh-CN.md").read_text()
+        for required in (
+            "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
+            "Mode: solo", "推荐模型分档搭配", "新开一个会话",
+            "/task ", "/fork-task", "/local-tests-cleaner",
+            "coord.py status --format text",
+        ):
+            self.assertIn(required, qs_zh)
+
     def test_markdown_links_resolve(self):
-        files = [ROOT / "README.md", ROOT / "README.zh-CN.md", ROOT / "INSTALL.md",
-                 *ROOT.glob("examples/**/*.md"), *ROOT.glob("toolkit/**/*.md"), ROOT / "tests/README.md"]
+        files = [ROOT / "README.md", ROOT / "README.zh-CN.md",
+                 ROOT / "QUICKSTART.md", ROOT / "QUICKSTART.zh-CN.md",
+                 ROOT / "INSTALL.md", *ROOT.glob("examples/**/*.md"),
+                 *ROOT.glob("toolkit/**/*.md"), ROOT / "tests/README.md"]
         for path in files:
             for match in re.finditer(r"\[[^\]\n]+\]\(([^)\n]+)\)", path.read_text()):
                 link = match.group(1)
