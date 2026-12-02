@@ -125,7 +125,7 @@ Set up blueberry in the current project for the current agent harness (or specif
 If the source, current project root, or target harness is missing or ambiguous, ask first; never guess or proceed.
 Preserve existing instructions, boards, running work, reservations and evidence,
 including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
-Ask before editing a Git-tracked AGENTS.md or CLAUDE.md, resolving conflicts, creating tasks or migrating.
+Ask before editing a Git-tracked AGENTS.md, CLAUDE.md or .gitignore, resolving conflicts, creating tasks or migrating.
 Use local copies, not symlinks. Do not change global settings, run workloads/cleanup, or commit/push.
 Validate, report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide.
 ```
@@ -179,13 +179,15 @@ patterns and migration gates are in [INSTALL.md](INSTALL.md):
    `/task` helper and one local POSIX coordination root across worktrees.
 3. **Create or preserve:** copy regular files, merge `AGENTS.md` inside
    `<!-- blueberry:router:start -->` / `<!-- blueberry:router:end -->` markers (asking
-   first if `AGENTS.md` is Git-tracked), record setup provenance in `COWORKERS.md`, and
-   update `git rev-parse --path-format=absolute --git-path info/exclude` selectively
-   without blanket-ignoring `.coworkers/`, `.agents/`, `.pi/` or `.claude/` or editing
-   tracked `.gitignore`.
+   first if `AGENTS.md` is Git-tracked), record setup provenance in `COWORKERS.md`, add
+   `/.coworkers/`, `/COWORKERS.md` and `/local_tests/` to a marked `.gitignore` block
+   (without listing `.coworkers/` subdirs; ask first if `.gitignore` is tracked, with
+   `info/exclude` as fallback), and selectively exclude local harness copies in
+   `info/exclude` without blanket-ignoring `.agents/`, `.pi/` or `.claude/`.
 4. **Verify and report:** verify links, skill frontmatter, `coord.py snapshot`, duplicate
-   discovery, and `git check-ignore -v` (confirming `.coworkers/tasks/` and tracked
-   harness files stay unignored), then report changes and harness reload commands.
+   discovery, and `git check-ignore -v` (confirming `/.coworkers/` and local harness
+   copies are ignored while tracked harness/project files stay unignored), then report
+   changes and harness reload commands.
 
 For publication, local-only task records must be absent from the entire published
 history when not approved—not merely removed in its last commit (see

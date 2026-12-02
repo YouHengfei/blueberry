@@ -36,9 +36,9 @@ turn. Paths are workspace-relative unless `COWORKERS.md` names another canonical
 ## 3. Writing and records
 
 - **Layout:** `COWORKERS.md` (index), `.coworkers/state/{shared.md,tasks/<id>.md}`
-  (mutable, excluded), `.coworkers/tasks/<id>/{README.md,stages/NN_*.md}` (durable),
-  `local_tests/<id>/<run_id>/` (disposable). Never rename IDs or copy stage plans into
-  boards; link raw logs.
+  (mutable), `.coworkers/tasks/<id>/{README.md,stages/NN_*.md}` (local durable),
+  `local_tests/<id>/<run_id>/` (disposable); ignored via `.gitignore`. Never rename IDs
+  or copy stage plans into boards; link raw logs.
 - **History:** Bottom is latest (`YYYY-MM-DD HH:MM`). Append decisions/handoffs/index/
   registries; update snapshots in place. Never re-sort, invent times, or rewrite verdicts
   (append corrections). Reconcile changes at boundaries—skip no-op handoffs.
@@ -57,9 +57,8 @@ turn. Paths are workspace-relative unless `COWORKERS.md` names another canonical
 ## 5. Git, closure and gates
 
 - **Local-first Git:** Checkpoint locally; commit before evidence runs or save dirty
-  patch + env. Never commit secrets, mutable state, or scratch. Before publication:
-  freeze writers, keep backup refs, prepare reviewed commits (strip unapproved local
-  records), validate, ask before push.
+  patch + env. Never commit secrets, `.coworkers/` or scratch. Before publication: freeze
+  writers, keep backup refs, prepare reviewed commits, validate, ask before push.
 - **Closure & cleanup:** Before `done`/`cancelled`, record acceptance, `README.md`,
   released claims/jobs, and keep/promote/delete/defer disposition (mark removed items).
   Cleanup is explicit (`local-tests-cleaner`; project-wide needs separate approval);

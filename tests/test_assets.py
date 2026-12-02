@@ -179,15 +179,16 @@ class AssetTests(unittest.TestCase):
                          "codex/README.md", "claude-code/README.md", "AGENTS.md",
                          ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
                          "Post-install quick-start", "Start fresh", "Response language", "solo",
+                         "# blueberry:ignore:start", "/.coworkers/",
                          "<!-- blueberry:router:start -->",
                          "<!-- blueberry:router:end -->", "AGENTS.override.md",
                          "--path-format=absolute", "snapshot COWORKERS.md",
-                         "preserved\n   untracked paths",
+                         "preserved untracked paths",
                          "## Multi-harness coexistence", "## Linked worktrees",
                          "## Setup procedure",
                          "## Update procedure", "## Uninstall procedure",
                          "## Legacy board migration",
-                         "Never blanket-ignore `.coworkers/`, `.agents/`, `.pi/` or `.claude/`"):
+                         "Never blanket-ignore `.agents/`, `.pi/` or `.claude/`"):
             self.assertIn(required, install)
         pi_adapter = (ROOT / "toolkit/specific/agent-specific/pi/README.md").read_text()
         for required in ("AGENTS.md", ".agents/skills/<name>/", "AGENTS.override.md",
@@ -346,31 +347,28 @@ class GitWorkspaceTests(unittest.TestCase):
         return path if path.is_absolute() else workspace / path
 
     def test_selective_exclusion_in_regular_and_linked_worktrees(self):
-        patterns = ("/COWORKERS.md", "/.coworkers/state/", "/.coworkers/tools/",
-                    "/.coworkers/WORKFLOW.md", "/local_tests/")
-        exclude = self.exclude(self.repo)
-        original = exclude.read_text()
-        exclude.write_text(original + "\n" + "\n".join(patterns) + "\n")
-        self.assertEqual(exclude.resolve(), self.exclude(self.worktree).resolve())
+        gitignore_block = (
+            "\n# blueberry:ignore:start\n"
+            "/.coworkers/\n/COWORKERS.md\n/local_tests/\n"
+            "# blueberry:ignore:end\n"
+        )
+        (self.repo / ".gitignore").write_text((self.repo / ".gitignore").read_text() + gitignore_block)
+        self.git(self.repo, "add", ".gitignore")
+        self.git(self.repo, "commit", "-qm", "approve blueberry .gitignore block")
+        (self.worktree / ".gitignore").write_text((self.repo / ".gitignore").read_text())
+        self.assertEqual(self.exclude(self.repo).resolve(), self.exclude(self.worktree).resolve())
         self.assertTrue((self.worktree / ".git").is_file())
         for workspace in (self.repo, self.worktree):
             for relative in ("COWORKERS.md", ".coworkers/state/tasks/example.md", ".coworkers/state/shared.md",
-                             ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md", "local_tests/example/run/log"):
+                             ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md",
+                             ".coworkers/tasks/example/README.md", ".coworkers/tasks/example/stages/01_reproduce.md",
+                             "local_tests/example/run/log"):
                 path = workspace / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("fixture")
                 self.assertEqual(self.git(workspace, "check-ignore", "-q", relative, check=False).returncode, 0)
-            record = workspace / ".coworkers/tasks/example/README.md"
-            record.parent.mkdir(parents=True)
-            record.write_text("# Durable record\n")
-            stage = record.parent / "stages/01_reproduce.md"
-            stage.parent.mkdir()
-            stage.write_text("# Stage\n")
-            for path in (record, stage):
-                relative = str(path.relative_to(workspace))
-                self.assertEqual(self.git(workspace, "check-ignore", "-q", relative, check=False).returncode, 1)
-            self.assertEqual((workspace / ".gitignore").read_bytes(), self.before_ignore)
-        self.git(self.worktree, "add", ".coworkers/tasks/example/README.md")
+        # Explicit force-add still works if a developer ever chooses to commit a local record.
+        self.git(self.worktree, "add", "-f", ".coworkers/tasks/example/README.md")
         self.assertIn(".coworkers/tasks/example/README.md",
                       self.git(self.worktree, "diff", "--cached", "--name-only").stdout)
         self.assertEqual(self.git(self.repo, "diff", "--cached", "--name-only").stdout, "")
@@ -408,8 +406,7 @@ class GitWorkspaceTests(unittest.TestCase):
         team_rule.write_text("---\ntrigger: always_on\n---\n# Team style\n")
         self.git(self.repo, "add", ".agents/rules/project-style.md")
         self.git(self.repo, "commit", "-qm", "fixture team rule")
-        patterns = ("/COWORKERS.md", "/.coworkers/state/", "/.coworkers/tools/",
-                    "/.coworkers/WORKFLOW.md", "/local_tests/",
+        patterns = ("/COWORKERS.md", "/.coworkers/", "/local_tests/",
                     "/.agents/skills/local-tests-cleaner/", "/.agents/skills/fork-task/",
                     "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)

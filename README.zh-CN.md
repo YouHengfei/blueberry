@@ -37,7 +37,7 @@ COWORKERS.md                         # 精简项目索引与指针
     tasks/<task_id>.md               # 选中任务的实时状态、决策与交接记录
     locks/                           # coord.py 持久化锁文件（非作业租约）
   tasks/<task_id>/
-    README.md                        # 可版本化的任务归档与最终结论
+    README.md                        # 本地持久化任务归档与最终结论（随 .coworkers/ 被 .gitignore 忽略）
     stages/NN_short_description.md   # 可选的阶段执行计划/实验记录
   tools/{coord.py,README.md}         # Python 标准库原子协调工具
 local_tests/<task_id>/<run_id>/      # 临时测试与日志输出（非长期知识）
@@ -86,8 +86,8 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 请在当前项目中为当前编码 Harness 接入 blueberry（也可明确指定 pi / antigravity / codex / claude-code）。
 如果 blueberry 源码路径、当前项目根目录或目标 Harness 缺失或不明确，先询问我确认，绝不猜测或擅自继续。
 请完整保留项目现有的说明文档、任务板、运行中的作业、资源声明和实验证据，包括 AGENTS.md、CLAUDE.md、.agents/、.pi/ 和 .claude/ 中与 blueberry 无关的其他配置。
-修改已被 Git 跟踪的 AGENTS.md 或 CLAUDE.md、处理冲突、新建任务或迁移旧任务板之前，必须先向我确认。
-仅使用本地文件拷贝，不要创建软链接（symlink）；不要修改全局配置、不要修改被 Git 跟踪的 .gitignore、不要启动/停止作业、不要执行清理，也不要 commit/push。
+修改已被 Git 跟踪的 AGENTS.md、CLAUDE.md 或 .gitignore、处理冲突、新建任务或迁移旧任务板之前，必须先向我确认。
+仅使用本地文件拷贝，不要创建软链接（symlink）；不要修改全局配置、不要启动/停止作业、不要执行清理，也不要 commit/push。
 完成后请做完整性校验，报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（建议我新开一个会话开始正式工作）。
 全程使用简体中文回复（包括确认问题、安装报告和快速上手指南；命令、路径与标识符保留原文）。
 ```

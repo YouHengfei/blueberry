@@ -33,9 +33,10 @@ Git configuration. Test subprocesses are the only processes these tests terminat
   Antigravity adapter contracts, static word budgets across the router (<=110 words),
   `WORKFLOW.md` (<=550 words), templates, helper guide and cleaner skill, and a copied
   helper/template round trip in a disposable project (not automated agent setup).
-- Disposable ordinary/linked Git worktrees: resolved info/exclude, selective ignores
-  (preserving `.coworkers/tasks/` and unrelated `.agents/` files), versionable task
-  records and one canonical shared reservation root.
+- Disposable ordinary/linked Git worktrees: `.gitignore` rules for whole `/.coworkers/`
+  (without listing `.coworkers/` subdirectories), resolved `info/exclude` selective
+  harness ignores (preserving unrelated `.agents/` files), and one canonical shared
+  reservation root.
 - Synthetic task-state reads stay scoped to the requested file. This tests helper
   I/O isolation, NOT an LLM's decision about which file to request.
 

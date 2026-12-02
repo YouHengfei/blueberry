@@ -18,9 +18,10 @@ for copy-paste prompts and [toolkit/README.md](toolkit/README.md) for the generi
   anything. Unrelated harness settings, extensions, hooks, MCP configs, skills and prompts
   remain untouched; report collisions instead of removing or overriding them.
 - **No side-effect execution:** never change user-global configuration (`~/.pi/`,
-  `~/.gemini/`, `~/.codex/`, `~/.claude/`), modify tracked `.gitignore`, start/stop jobs,
-  run cleanup, migrate a live board silently, or commit/push during setup, update or
-  uninstall. Reading or installing a skill never authorizes invoking it.
+  `~/.gemini/`, `~/.codex/`, `~/.claude/`), edit Git-tracked `AGENTS.md`, `CLAUDE.md` or
+  `.gitignore` without explicit user approval, start/stop jobs, run cleanup, migrate a
+  live board silently, or commit/push during setup, update or uninstall. Reading or
+  installing a skill never authorizes invoking it.
 - **Response language:** reply (including confirmation questions, reports and quick-start
   guidance) in the language explicitly requested by the user's prompt—or, if unspecified,
   match the language the prompt is written in—while keeping file paths, CLI commands, and
@@ -139,28 +140,34 @@ to create, merge or preserve:
 - Create `.coworkers/state/tasks/<task_id>.md` and `.coworkers/tasks/<task_id>/README.md`
   only when the user explicitly authorizes starting a specific task; use `coord.py` for
   subsequent coordination writes.
-- Configure local Git exclusions via
-  `git -C <target-repository> rev-parse --path-format=absolute --git-path info/exclude`
-  (resolving any relative fallback against `<target-repository>`, never against
-  `<blueberry-checkout>`; works in both regular checkouts and linked worktrees—verify no
-  symlink on the exclude file or parent before creating). Preserve existing lines and
-  append missing rules inside a `# blueberry:exclude:start` ... `# blueberry:exclude:end`
-  block:
-  - Always local-only coordination/scratch: `/COWORKERS.md`, `/.coworkers/state/`,
-    `/.coworkers/tools/`, `/.coworkers/WORKFLOW.md`, and `/local_tests/` (when adopted).
-  - Local-only harness assets (only for untracked paths installed for local use):
-    `/AGENTS.md` (only when newly created for local-only use),
-    `/.agents/skills/local-tests-cleaner/`, `/.agents/skills/fork-task/`,
-    `/.agents/skills/task/`, `/.pi/prompts/task.md`,
+- Configure Git ignore rules for local-only coordination and harness assets:
+  - **Project `.gitignore` (whole `/.coworkers/` + local scratch):** preserve existing
+    lines and add missing rules inside a `# blueberry:ignore:start` ...
+    `# blueberry:ignore:end` block: `/.coworkers/`, `/COWORKERS.md`, and `/local_tests/`
+    (when adopted). Ignore the entire `/.coworkers/` directory—do not list individual
+    `.coworkers/` subdirectories (and remove any redundant `/.coworkers/state/`,
+    `/.coworkers/tools/`, or `/.coworkers/WORKFLOW.md` rules from blueberry's ignore or
+    exclude block). If `.gitignore` is already Git-tracked, **ask the user explicitly**
+    before modifying it—offering `.git/info/exclude` (still using whole `/.coworkers/`)
+    as the fallback when zero tracked diff is preferred.
+  - **Local harness exclusions (`info/exclude`):** resolve
+    `git -C <target-repository> rev-parse --path-format=absolute --git-path info/exclude`
+    (resolving any relative fallback against `<target-repository>`, never against
+    `<blueberry-checkout>`; works in both regular checkouts and linked worktrees—verify no
+    symlink on the exclude file or parent before creating). Preserve existing lines and
+    append missing rules inside a `# blueberry:exclude:start` ... `# blueberry:exclude:end`
+    block for untracked local-only harness assets: `/AGENTS.md` (only when newly created
+    for local-only use), `/.agents/skills/local-tests-cleaner/`,
+    `/.agents/skills/fork-task/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
     `/.claude/skills/local-tests-cleaner/`, `/.claude/skills/fork-task/`,
     `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
-    `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`).
-  - **Never blanket-ignore `.coworkers/`, `.agents/`, `.pi/` or `.claude/`:**
-    `.coworkers/tasks/` must remain versionable for explicit local commits, and harness
-    directories may hold tracked team configs. Report broader existing ignore rules or
-    tracked coordination files as conflicts; never run `git rm` or modify tracked
-    `.gitignore`. Without Git, report that exclusion/versioning is unavailable without
-    initializing a repository.
+    `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/`,
+    `/COWORKERS.md`, `/local_tests/` here if the user chose the zero-tracked-diff fallback
+    instead of `.gitignore`.
+  - **Never blanket-ignore `.agents/`, `.pi/` or `.claude/`:** harness directories may
+    hold tracked team configs. Report broader existing ignore rules or tracked
+    coordination files as conflicts; never run `git rm`. Without Git, report that
+    exclusion/versioning is unavailable without initializing a repository.
 
 ### 4. Verify and report
 
@@ -170,9 +177,10 @@ to create, merge or preserve:
 - Run `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> snapshot COWORKERS.md`
   and `snapshot .coworkers/state/shared.md` to verify real-directory ancestry and valid
   claims-table formatting.
-- Run `git check-ignore -v` to confirm local coordination/scratch paths are ignored while
-  `.coworkers/tasks/` and any pre-existing tracked `.agents/` or project files remain
-  unignored, and confirm tracked `.gitignore` is unchanged (`git diff -- .gitignore`).
+- Run `git check-ignore -v` to confirm `/.coworkers/` (including `.coworkers/tasks/`),
+  `COWORKERS.md`, `local_tests/` and local harness copies are ignored while pre-existing
+  tracked `.agents/`, `.claude/`, or project files remain unignored. Confirm any edit to
+  tracked `.gitignore` or `AGENTS.md` matches the approved marked block only.
 - Review `git status` and diffs: no unrelated edits, global settings changes, job actions,
   artifact deletions or commits. Report created, merged, preserved and skipped items,
   any unresolved conflicts, and exact reload steps (`/reload` in Pi; `/skills reload` and
@@ -214,8 +222,9 @@ Installed copies change only through this explicit comparison and merge flow:
      removing superseded blueberry copies only after approval so nothing loads twice).
 3. **Apply and record:** preserve `COWORKERS.md` index entries, `.coworkers/state/`
    boards/claims, `.coworkers/tasks/` records and unrelated harness files; update
-   `Setup provenance` with the new source revision and asset list; refresh selective
-   `info/exclude` entries if paths moved.
+   `Setup provenance` with the new source revision and asset list; refresh `.gitignore` /
+   `info/exclude` entries (consolidating any legacy `.coworkers/` subdir rules into
+   `/.coworkers/` after approval if `.gitignore` is tracked).
 4. **Verify and report:** run the verification checks from [Step 4](#4-verify-and-report)
    and report applied, skipped and conflicting items with required reload commands (and
    advise starting a fresh session if the router or skills changed). Skip repeating the
@@ -227,27 +236,28 @@ Installed copies change only through this explicit comparison and merge flow:
 Removal reverses only blueberry-installed assets; coordination history and evidence belong
 to the project:
 
-1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block
-   and `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules from provenance and
-   adapter locations (`.agents/skills/{local-tests-cleaner,fork-task,task}`,
+1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block,
+   `# blueberry:ignore:start` ... `# blueberry:ignore:end` rules in `.gitignore`, and
+   `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules in `info/exclude` from
+   provenance and adapter locations (`.agents/skills/{local-tests-cleaner,fork-task,task}`,
    `.claude/skills/{local-tests-cleaner,fork-task,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow
    copies; strip only the marked blueberry block from `AGENTS.md` (deleting `AGENTS.md`
-   only if it is untracked and becomes empty). In `info/exclude`, remove blueberry-added
-   lines for deleted assets while keeping exclude entries for still-present preserved
-   untracked paths (`/COWORKERS.md`, `/.coworkers/state/`, `/local_tests/`, or a retained
-   local-only `/AGENTS.md`) so preserved state and `.lock` files do not surface as
-   untracked noise unless the user asks to expose or delete them. Leave unrelated
-   `.agents/` and `.pi/` files untouched.
+   only if it is untracked and becomes empty). In `.gitignore` / `info/exclude`, remove
+   blueberry-added lines for deleted assets while keeping ignore entries for still-present
+   preserved untracked paths (`/.coworkers/`, `/COWORKERS.md`, `/local_tests/`, or a
+   retained local-only `/AGENTS.md`) so preserved state and `.lock` files do not surface
+   as untracked noise unless the user asks to expose or delete them. Leave unrelated
+   `.agents/`, `.pi/` and `.claude/` files untouched.
 3. **Preserve project history by default:** keep `COWORKERS.md`, `.coworkers/state/`,
    `.coworkers/tasks/`, `local_tests/` and all evidence unless the user separately and
    explicitly approves deleting specific coordination/scratch paths. Never stop running
    jobs or release active claims silently.
-4. **Verify and report:** check `git status` and diffs, confirm tracked `.gitignore` and
-   preserved boards/records are intact, and report removed, preserved and leftover items
-   plus harness reload steps.
+4. **Verify and report:** check `git status` and diffs, confirm preserved boards/records
+   and any approved `.gitignore` state are intact, and report removed, preserved and
+   leftover items plus harness reload steps.
 
 ## Legacy board migration
 
