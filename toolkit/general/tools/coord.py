@@ -33,6 +33,11 @@ SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 COMPONENT = re.compile(r"[A-Za-z0-9_.:-]+\Z")
 STATES = ("ready", "running", "blocked", "review", "done", "cancelled")
 MODES = ("cowork", "solo")
+HANDOFF_WARN_LIMIT = 15
+DECISION_WARN_LIMIT = 20
+BOARD_WARN_BYTES = 16 * 1024
+PID_PATTERN = re.compile(r"\bpid\s*[=:\s]\s*(\d+)\b", re.IGNORECASE)
+TTL_PATTERN = re.compile(r"\bttl\s*[=:\s]\s*(\d+)\s*m\b", re.IGNORECASE)
 
 
 class CoordinationError(Exception):
@@ -236,6 +241,79 @@ def _extract_section_bullets(text, heading):
     except CoordinationError:
         return []
     return [line for line in lines[start + 1 : end] if line.startswith("- ")]
+
+
+def _format_job(job, pid=None, ttl=None):
+    parts = []
+    if pid is not None:
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid < 1:
+            raise CoordinationError("--pid must be a positive integer")
+        parts.append(f"pid={pid}")
+    if ttl is not None:
+        if not isinstance(ttl, int) or isinstance(ttl, bool) or not 1 <= ttl <= 43200:
+            raise CoordinationError("--ttl must be an integer between 1 and 43200 minutes")
+        parts.append(f"ttl={ttl}m")
+    text = (job or "").strip()
+    if parts:
+        if text and text != "-":
+            parts.append(text)
+        formatted = "; ".join(parts)
+    else:
+        formatted = text or "-"
+    return cell(formatted)
+
+
+def _pid_alive_local(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+
+
+def _claim_stale_hints(claim, now=None):
+    hints = []
+    job = claim.get("job", "")
+    pid_match = PID_PATTERN.search(job)
+    if pid_match:
+        pid = int(pid_match.group(1))
+        if pid >= 1 and not _pid_alive_local(pid):
+            hints.append(f"pid {pid} not running (local host)")
+    ttl_match = TTL_PATTERN.search(job)
+    if ttl_match:
+        ttl_minutes = int(ttl_match.group(1))
+        try:
+            since_dt = datetime.strptime(claim.get("since", ""), "%Y-%m-%d %H:%M")
+            ref_now = now if now is not None else datetime.now()
+            age_minutes = int((ref_now - since_dt).total_seconds() // 60)
+            if age_minutes > ttl_minutes:
+                hints.append(f"age {age_minutes}m > ttl {ttl_minutes}m")
+        except ValueError:
+            pass
+    return hints
+
+
+def _board_warnings(task, text, byte_len):
+    warnings = []
+    handoffs = len(_extract_section_bullets(text, "## Handoffs"))
+    decisions = len(_extract_section_bullets(text, "## Decisions"))
+    if handoffs > HANDOFF_WARN_LIMIT:
+        warnings.append(
+            f"handoffs={handoffs} (>{HANDOFF_WARN_LIMIT}); consider 'coord.py compact-task --task {task}', '/fork-task', or 'close-task'"
+        )
+    if decisions > DECISION_WARN_LIMIT:
+        warnings.append(
+            f"decisions={decisions} (>{DECISION_WARN_LIMIT}); review with '/local-tests-cleaner' (preserve binding constraints)"
+        )
+    if byte_len > BOARD_WARN_BYTES:
+        warnings.append(
+            f"board size {byte_len}B (>{BOARD_WARN_BYTES}B); consider compacting or closing/forking task '{task}'"
+        )
+    return warnings
 
 
 def _render_task_board(task, goal, planner, workspace, mode="cowork", forked_from=None, context=None, copied_decisions=()):
@@ -454,10 +532,10 @@ class Store:
                 self.replace(name, encoded)
         return {"revision": revision(encoded), "changed": previous != encoded}
 
-    def change_claim(self, action, task, session, resources=(), claim_id=None, job="-"):
+    def change_claim(self, action, task, session, resources=(), claim_id=None, job="-", pid=None, ttl=None):
         check_task(task)
         check_session(session)
-        cell(job)
+        formatted_job = _format_job(job, pid=pid, ttl=ttl) if action in ("claim", "annotate") else cell(job)
         items = [resource(item) for item in resources]
         if action == "claim":
             if not items:
@@ -479,7 +557,7 @@ class Store:
                 claim_id = uuid.uuid4().hex
                 claims.append({"claim": claim_id, "task": task, "session": session,
                                "resources": items, "since": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                               "job": job})
+                               "job": formatted_job})
             else:
                 found = next((c for c in claims if c["claim"] == claim_id), None)
                 if found is None or found["task"] != task or found["session"] != session:
@@ -487,7 +565,7 @@ class Store:
                 if action == "release":
                     claims.remove(found)
                 elif action == "annotate":
-                    found["job"] = job
+                    found["job"] = formatted_job
                 else:
                     raise CoordinationError("invalid claim operation")
             new_text = render_claims(text, claims)
@@ -498,7 +576,15 @@ class Store:
     def status(self):
         """Read-only cross-task and claims summary; creates no files or locks."""
         shared = self.read(SHARED)
-        claims = parse_claims(shared.decode()) if shared is not None else []
+        claims = []
+        if shared is not None:
+            now = datetime.now()
+            for item in parse_claims(shared.decode()):
+                hints = _claim_stale_hints(item, now=now)
+                enriched = dict(item)
+                if hints:
+                    enriched["stale_hints"] = hints
+                claims.append(enriched)
         tasks = []
         tasks_dir = self.root / ".coworkers/state/tasks"
         if tasks_dir.exists() and not tasks_dir.is_symlink() and tasks_dir.is_dir():
@@ -662,6 +748,9 @@ class Store:
             fields = _parse_task_fields(new_text)
         out = {"task": task, "kind": kind, "entry": entry, "revision": revision(encoded),
                "state": fields.get("State", ""), "next": fields.get("Next", "")}
+        warnings = _board_warnings(task, new_text, len(encoded))
+        if warnings:
+            out["warnings"] = warnings
         if print_prompt:
             nxt = fields.get("Next", "continue task")
             out["pickup_prompt"] = (
@@ -669,6 +758,48 @@ class Store:
                 f"then pick up Next ({nxt})."
             )
         return out
+
+    def compact_task(self, task, keep_handoffs=HANDOFF_WARN_LIMIT):
+        """Losslessly archive oldest excess ## Handoffs into .coworkers/tasks/<task>/history.md."""
+        check_task(task)
+        if not isinstance(keep_handoffs, int) or isinstance(keep_handoffs, bool) or not 1 <= keep_handoffs <= 200:
+            raise CoordinationError("--keep-handoffs must be an integer between 1 and 200")
+        board = f".coworkers/state/tasks/{task}.md"
+        history_rel = f".coworkers/tasks/{task}/history.md"
+        with self.lock(board):
+            previous = self.read(board)
+            if previous is None:
+                raise CoordinationError("task state board missing")
+            lines = previous.decode().splitlines()
+            start, end = _section_bounds(lines, "## Handoffs")
+            bullet_indices = [i for i in range(start + 1, end) if lines[i].startswith("- ")]
+            if len(bullet_indices) <= keep_handoffs:
+                return {
+                    "task": task, "archived": 0, "remaining_handoffs": len(bullet_indices),
+                    "history": history_rel, "changed": False, "revision": revision(previous),
+                }
+            archive_indices = bullet_indices[:-keep_handoffs]
+            archived_lines = [lines[i] for i in archive_indices]
+            history_path = self.safe_path(history_rel, create_parents=True)
+            is_new = (not history_path.exists()) or history_path.stat().st_size == 0
+            fd = os.open(history_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "wb") as stream:
+                prefix = f"# Task history archive: {task}\n\n" if is_new else "\n"
+                chunk = (
+                    f"{prefix}## Archived handoffs ({datetime.now().strftime('%Y-%m-%d %H:%M')})\n\n"
+                    + "\n".join(archived_lines) + "\n"
+                )
+                stream.write(chunk.encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            remove_set = set(archive_indices)
+            kept_lines = [line for idx, line in enumerate(lines) if idx not in remove_set]
+            encoded = ("\n".join(kept_lines) + "\n").encode("utf-8")
+            self.replace(board, encoded)
+        return {
+            "task": task, "archived": len(archived_lines), "remaining_handoffs": keep_handoffs,
+            "history": history_rel, "changed": True, "revision": revision(encoded),
+        }
 
     def close_task(self, task, actor, verdict, outcome="done", disposition=None, record=None):
         """Close a task atomically after verifying no active claims and durable README exists."""
@@ -745,7 +876,8 @@ def format_status_text(data):
     if not data["claims"]:
         lines.append("  (none)")
     for c in data["claims"]:
-        lines.append(f"  - {c['claim'][:8]} {c['task']} ({c['session']}): {', '.join(c['resources'])} [{c['job']}]")
+        stale = f" [STALE? {'; '.join(c['stale_hints'])}]" if c.get("stale_hints") else ""
+        lines.append(f"  - {c['claim'][:8]} {c['task']} ({c['session']}): {', '.join(c['resources'])} [{c['job']}]{stale}")
     return "\n".join(lines)
 
 
@@ -766,10 +898,14 @@ def main(argv=None):
         if command == "claim":
             p.add_argument("--resource", action="append", required=True)
             p.add_argument("--job", default="-")
+            p.add_argument("--pid", type=int, default=None, help="optional local PID for advisory stale-claim checks")
+            p.add_argument("--ttl", type=int, default=None, help="optional advisory TTL in minutes (1..43200)")
         else:
             p.add_argument("--claim", required=True)
             if command == "annotate":
-                p.add_argument("--job", required=True)
+                p.add_argument("--job", default=None)
+                p.add_argument("--pid", type=int, default=None, help="optional local PID for advisory stale-claim checks")
+                p.add_argument("--ttl", type=int, default=None, help="optional advisory TTL in minutes (1..43200)")
     p_status = commands.add_parser("status")
     p_status.add_argument("--format", choices=("json", "text"), default="json")
     p_init = commands.add_parser("init-task")
@@ -800,6 +936,10 @@ def main(argv=None):
         p.add_argument("--blocker", default=None, help="set blocker text, or '' to clear")
         if command == "handoff":
             p.add_argument("--print-prompt", action="store_true", help="include 1-line pickup prompt")
+    p_compact = commands.add_parser("compact-task")
+    p_compact.add_argument("--task", required=True)
+    p_compact.add_argument("--keep-handoffs", type=int, default=HANDOFF_WARN_LIMIT,
+                           help=f"newest handoffs to retain on board (default {HANDOFF_WARN_LIMIT})")
     p_close = commands.add_parser("close-task")
     p_close.add_argument("--task", required=True)
     p_close.add_argument("--by", required=True, help="role/session label recording closure")
@@ -830,6 +970,8 @@ def main(argv=None):
                 workspace=args.workspace, purpose=args.purpose,
                 context=args.context, copy_decisions=args.copy_decisions, mode=args.mode,
             )
+        elif args.command == "compact-task":
+            result = store.compact_task(args.task, keep_handoffs=args.keep_handoffs)
         elif args.command == "close-task":
             result = store.close_task(args.task, args.by, args.verdict, args.outcome, args.disposition, args.record)
         elif args.command in ("handoff", "decide"):
@@ -840,9 +982,12 @@ def main(argv=None):
                 print_prompt=getattr(args, "print_prompt", False),
             )
         else:
+            if args.command == "annotate" and args.job is None and args.pid is None and args.ttl is None:
+                raise CoordinationError("annotate requires at least one of --job, --pid, or --ttl")
             result = store.change_claim(args.command, args.task, args.session,
                                         getattr(args, "resource", ()), getattr(args, "claim", None),
-                                        getattr(args, "job", "-"))
+                                        getattr(args, "job", None) or "-",
+                                        pid=getattr(args, "pid", None), ttl=getattr(args, "ttl", None))
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except (CoordinationError, OSError, ValueError, RuntimeError) as exc:

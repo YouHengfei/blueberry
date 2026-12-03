@@ -640,6 +640,96 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(closed.returncode, 0, closed.stderr)
         self.assertIn("- State: done", self.store.snapshot(".coworkers/state/tasks/solo_fix.md")["content"])
 
+    def test_handoff_warnings_and_lossless_compact_task(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("long_task", "20-sprint feature", "planner/agy-1")
+        self.store.record_entry("long_task", "decision", "planner/agy-1", "Binding constraint D1")
+        self.store.record_entry("long_task", "decision", "planner/agy-1", "Binding constraint D2")
+
+        for i in range(1, 18):
+            res = self.cli("handoff", "--task", "long_task", "--by", "executor/codex-1", "--msg", f"sprint_{i:02d} done")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            payload = json.loads(res.stdout)
+            if i <= 15:
+                self.assertNotIn("warnings", payload)
+            else:
+                self.assertIn("warnings", payload)
+                self.assertTrue(any("compact-task" in w for w in payload["warnings"]))
+
+        compacted = self.cli("compact-task", "--task", "long_task", "--keep-handoffs", "5")
+        self.assertEqual(compacted.returncode, 0, compacted.stderr)
+        data = json.loads(compacted.stdout)
+        self.assertTrue(data["changed"])
+        self.assertEqual(data["archived"], 12)
+        self.assertEqual(data["remaining_handoffs"], 5)
+
+        board = self.store.snapshot(".coworkers/state/tasks/long_task.md")["content"]
+        self.assertIn("Binding constraint D1", board)
+        self.assertIn("Binding constraint D2", board)
+        self.assertNotIn("sprint_01 done", board)
+        self.assertNotIn("sprint_12 done", board)
+        self.assertIn("sprint_13 done", board)
+        self.assertIn("sprint_17 done", board)
+
+        history = (self.root / ".coworkers/tasks/long_task/history.md").read_text()
+        self.assertIn("sprint_01 done", history)
+        self.assertIn("sprint_12 done", history)
+        self.assertNotIn("sprint_13 done", history)
+
+        # Second compact with same limit is a clean no-op.
+        noop = self.cli("compact-task", "--task", "long_task", "--keep-handoffs", "5")
+        self.assertEqual(noop.returncode, 0, noop.stderr)
+        self.assertFalse(json.loads(noop.stdout)["changed"])
+
+    def test_claim_pid_ttl_and_advisory_stale_hints_in_status(self):
+        # Obtain a guaranteed-dead local PID by spawning and waiting on a trivial subprocess.
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead_pid = proc.pid
+        proc.wait(timeout=10)
+
+        dead_claim = self.cli(
+            "claim", "--task", "task_a", "--session", "exec-dead",
+            "--resource", "host/node0/device/0", "--pid", str(dead_pid), "--ttl", "60", "--job", "soak bench",
+        )
+        self.assertEqual(dead_claim.returncode, 0, dead_claim.stderr)
+        dead_id = json.loads(dead_claim.stdout)["claim"]
+
+        live_claim = self.cli(
+            "claim", "--task", "task_b", "--session", "exec-live",
+            "--resource", "host/node0/device/1", "--pid", str(os.getpid()), "--ttl", "60", "--job", "active run",
+        )
+        self.assertEqual(live_claim.returncode, 0, live_claim.stderr)
+        live_id = json.loads(live_claim.stdout)["claim"]
+
+        # Status flags dead PID as advisory [STALE?] without auto-releasing it.
+        st_json = json.loads(self.cli("status").stdout)
+        claims_by_id = {c["claim"]: c for c in st_json["claims"]}
+        self.assertIn(dead_id, claims_by_id)
+        self.assertTrue(any("not running" in h for h in claims_by_id[dead_id].get("stale_hints", [])))
+        self.assertNotIn("stale_hints", claims_by_id[live_id])
+
+        st_text = self.cli("status", "--format", "text").stdout
+        self.assertIn(f"[STALE? pid {dead_pid} not running", st_text)
+        live_line = next(line for line in st_text.splitlines() if "exec-live" in line)
+        self.assertNotIn("[STALE?", live_line)
+
+        # Annotate supports --pid / --ttl without requiring --job, and rejects all-empty annotate.
+        ann = self.cli("annotate", "--task", "task_a", "--session", "exec-dead",
+                       "--claim", dead_id, "--pid", str(os.getpid()), "--ttl", "120")
+        self.assertEqual(ann.returncode, 0, ann.stderr)
+        self.assertNotIn("stale_hints", json.loads(self.cli("status").stdout)["claims"][0])
+        bad_ann = self.cli("annotate", "--task", "task_a", "--session", "exec-dead", "--claim", dead_id)
+        self.assertEqual(bad_ann.returncode, 2)
+
+        # Deterministic TTL expiration check.
+        from datetime import datetime as _dt
+        hints = coord._claim_stale_hints(
+            {"since": "2026-12-01 10:00", "job": "ttl=30m; bench"},
+            now=_dt(2026, 12, 1, 11, 5),
+        )
+        self.assertEqual(hints, ["age 65m > ttl 30m"])
+
 
 if __name__ == "__main__":
     unittest.main()

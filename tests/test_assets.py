@@ -262,7 +262,7 @@ class AssetTests(unittest.TestCase):
             "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
             "Mode: solo", "Recommended model pairing", "fresh session",
             "/task ", "/fork-task", "/local-tests-cleaner",
-            "coord.py status --format text",
+            "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_en)
 
@@ -271,9 +271,13 @@ class AssetTests(unittest.TestCase):
             "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
             "Mode: solo", "推荐模型分档搭配", "新开一个会话",
             "/task ", "/fork-task", "/local-tests-cleaner",
-            "coord.py status --format text",
+            "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_zh)
+
+        examples_readme = (ROOT / "examples/README.md").read_text()
+        self.assertIn("Parallel Multi-Executor Recipe", examples_readme)
+        self.assertIn("compact-task", examples_readme)
 
     def test_markdown_links_resolve(self):
         files = [ROOT / "README.md", ROOT / "README.zh-CN.md",

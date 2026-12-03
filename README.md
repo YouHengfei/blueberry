@@ -23,8 +23,9 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
   via `/task <id> <role|solo>` without re-explaining history.
 - **Cross-harness, zero-daemon coordination (`coord.py`):** Share one plain-Markdown
   store across Pi, Antigravity, Codex CLI, and Claude Code with a stdlib Python CLI
-  (`status`, `init-task`, `handoff`, `decide`, `close-task`) providing atomic updates
-  and exclusive GPU/port/workspace claims.
+  (`status`, `init-task`, `handoff`, `decide`, `compact-task`, `close-task`) providing
+  atomic updates, board-size warnings, and exclusive GPU/port/workspace claims with
+  advisory `--pid`/`--ttl` stale hints.
 - **Clean task forking (`/fork-task`):** Branch verified baseline context and decisions
   into a new parallel or exploratory task while leaving the original task board and
   active claims untouched.

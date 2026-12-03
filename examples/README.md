@@ -110,3 +110,41 @@ python3 .coworkers/tools/coord.py handoff \
 > Instead of running two Planners on one board, use `/fork-task` or
 > `python3 .coworkers/tools/coord.py fork-task --from startup_latency --task startup_latency_async --goal 'Prototype async prefetch' --planner planner/claude-2 --copy-decisions`.
 > The origin board (`startup_latency.md`) and its active claims remain untouched.
+
+---
+
+## Parallel Multi-Executor Recipe (Linked Worktrees)
+
+When 2–3 Executors need to build independent feature modules concurrently without
+colliding on shared entrypoints (for example `src/main.ts` or `pyproject.toml`):
+
+1. **Planner partitions scopes & keeps shared entrypoints coordinator-owned:**
+   - Assign each Executor a disjoint module path (`src/audio/`, `src/ui/`) and record the
+     boundary in the task board or stage plan. Keep shared glue/entrypoint wiring on the
+     Planner/Coordinator to merge after module checks pass.
+2. **Bootstrap one linked worktree per Executor (never copy `.coworkers/state/`):**
+   ```bash
+   git worktree add -b task/startup_audio ../wt/startup_audio
+   # Copy only local untracked harness assets needed in the worktree (auto-root targets main repo):
+   mkdir -p ../wt/startup_audio/.agents/skills ../wt/startup_audio/.coworkers
+   cp -R .agents/skills/task .agents/skills/fork-task .agents/skills/local-tests-cleaner ../wt/startup_audio/.agents/skills/
+   cp -R .coworkers/tools ../wt/startup_audio/.coworkers/
+   ```
+   *(If your harness uses a fallback router like `.agents/rules/blueberry.md`, `.pi/APPEND_SYSTEM.md`,
+   or `.claude/rules/blueberry.md`, copy that file too—see [INSTALL.md](../INSTALL.md#linked-worktrees).)*
+3. **Each Executor claims its disjoint file scope (with `--pid` / `--ttl`) and commits locally:**
+   ```bash
+   python3 .coworkers/tools/coord.py claim \
+     --task startup_latency --session exec-audio-1 \
+     --resource workspace/main/files/src/audio \
+     --pid $$ --ttl 60 --job "implement audio module + unit tests"
+   # ...implement, test, commit on task/startup_audio, release claim, then coord.py handoff...
+   ```
+   If an Executor crashes mid-run, `coord.py status --format text` flags the claim as
+   `[STALE? pid ... not running]` so the Planner/user can confirm and clear it safely.
+4. **Planner integrates, consolidates, and cleans up:**
+   - Merge or cherry-pick each Executor's verified commit into the main checkout, wire the
+     shared entrypoint once, run full regression, remove finished worktrees
+     (`git worktree remove ../wt/startup_audio`), and run `coord.py compact-task` (or
+     schedule a consolidation/refactor stage every 3–5 sprints) to keep the board and
+     codebase lean.

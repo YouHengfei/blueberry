@@ -143,9 +143,13 @@ without polluting a clean, converging task?
 
 ### Workflow E — Close & Clean Up Safely
 
-1. **Close:** Record the acceptance verdict, reproduction steps, and artifact disposition
-   in `.coworkers/tasks/<id>/README.md`, release any active claims, and let Planner/Owner
-   run `coord.py close-task`.
+1. **Close (or consolidate on long runs):** Record the acceptance verdict, reproduction
+   steps, and artifact disposition in `.coworkers/tasks/<id>/README.md`, release any
+   active claims, and let Planner/Owner run `coord.py close-task`. During long
+   multi-sprint runs, run `coord.py compact-task --task <id>` whenever `handoff` warns
+   about board growth (losslessly archives older handoffs to `history.md`), and schedule
+   periodic consolidation/refactor stages (or `close-task` + `/fork-task` every 3–5
+   stages) to keep shared entrypoints and test suites lean.
 2. **Clean scratch (explicit only):** When ready to reclaim disk space, invoke:
    ```text
    /local-tests-cleaner task startup_latency
@@ -162,7 +166,8 @@ without polluting a clean, converging task?
 | Bind task & role/solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
 | Fork task cleanly | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
 | Clean scratch & compact board | `/skill:local-tests-cleaner` | `/local-tests-cleaner` | `$local-tests-cleaner` | `/local-tests-cleaner` |
-| Cross-task status dashboard | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
+| Cross-task status dashboard (with advisory `[STALE?]` hints) | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
+| Archive excess handoffs losslessly | `python3 .coworkers/tools/coord.py compact-task --task <id>` | same | same | same |
 
 ---
 
@@ -171,7 +176,7 @@ without polluting a clean, converging task?
 | Don't | Do instead |
 |---|---|
 | Leave the task ambiguous and let the agent guess the most recently edited board. | Name the task explicitly or run `/task` to pick from active tasks (or choose discussion-only). |
-| Hand-edit claim rows in `shared.md` or delete `.coworkers/state/locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release`; lock files are persistent by design. |
+| Hand-edit claim rows in `shared.md` or delete `.coworkers/state/locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release` (pass `--pid` / `--ttl` so `coord.py status` flags dead/aged claims as `[STALE?]`); lock files are persistent by design. |
 | Create a linked Git worktree for every task by default. | Stay in the current checkout for single-goal work; use a linked worktree only when parallel edits collide (note: editable `.venv` installs are not isolated across worktrees). |
 | Cram two unrelated goals or two Planners onto one task board. | Keep one Planner per task and use `/fork-task` (or a second task) for parallel planning or detours. |
 | Expect `git pull` in your `blueberry` clone to update adopting projects. | Run the explicit [Update prompt](README.md#update-an-installation) so local customizations and live boards are preserved safely. |

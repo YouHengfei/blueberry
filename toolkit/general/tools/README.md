@@ -19,29 +19,30 @@ Copy to `.coworkers/tools/`.
 ## Commands
 
 ```bash
-# Cross-task dashboard (read-only; json or text)
+# Cross-task dashboard (read-only; flags advisory [STALE?] claims)
 python3 .coworkers/tools/coord.py status --format text
 
-# Create approved task board + record README + COWORKERS.md row (--mode cowork|solo)
+# Create or fork tasks (--mode cowork|solo; fork keeps origin untouched)
 python3 .coworkers/tools/coord.py init-task --task <id> --goal '<summary>' [--mode cowork|solo] --planner <role/session>
-
-# Fork baseline context into a new task (origin board stays untouched)
 python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> --goal '<summary>' [--mode cowork|solo] --planner <role/session> [--context '<brief>'] [--copy-decisions]
 
-# Atomic append handoff/decision + optional state/next update (no full-file rewrite)
+# Atomic append handoff/decision (warns >15 handoffs / >20 decisions / >16 KiB)
 python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> --state review --next '<owner — action>' --msg '<outcome>' --print-prompt
 python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> --msg '<decision; rationale; evidence>'
 
-# Close task after releasing claims and recording durable README (removes index row)
+# Archive oldest excess handoffs to .coworkers/tasks/<id>/history.md
+python3 .coworkers/tools/coord.py compact-task --task <id> [--keep-handoffs 15]
+
+# Close task after releasing claims & writing README (removes index row)
 python3 .coworkers/tools/coord.py close-task --task <id> --by <role/session> --verdict '<accepted summary>' --disposition '<keep/delete>'
 
 # Low-level snapshot & CAS update (--expected missing for approved creation)
 python3 .coworkers/tools/coord.py snapshot .coworkers/state/tasks/<id>.md
 python3 .coworkers/tools/coord.py update <target> --expected <sha256|missing> < proposed.md
 
-# Exclusive all-or-nothing claims, live job annotation, and release after job stops
-python3 .coworkers/tools/coord.py claim    --task <id> --session <session> --resource <ns1> --job '<summary>'
-python3 .coworkers/tools/coord.py annotate --task <id> --session <session> --claim <claim-id> --job '<PID/port/log>'
+# Exclusive claims (optional --pid / --ttl for advisory stale hints) & release
+python3 .coworkers/tools/coord.py claim    --task <id> --session <session> --resource <ns1> [--pid <n>] [--ttl <min>] --job '<summary>'
+python3 .coworkers/tools/coord.py annotate --task <id> --session <session> --claim <claim-id> [--pid <n>] [--ttl <min>] --job '<summary>'
 python3 .coworkers/tools/coord.py release  --task <id> --session <session> --claim <claim-id>
 ```
 

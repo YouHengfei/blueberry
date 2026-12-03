@@ -12,7 +12,7 @@
 - **Cowork（默认）与 Solo 双模式：** 支持跨会话/跨 Harness 的 `Planner ↔ Executor（+ Reviewer）` 协作，也支持 opt-in 的 `Solo` 单会话模式，无需拆分角色仍保留可追踪的任务板。
 - **分档模型协同（兼顾质量、速度与成本）：** 用高推理能力模型（高思考档位）担任 **Planner**，与你共创方案、向 Executor 发布可执行任务并审阅实现状态与证据；用更快、更低成本的模型（或低思考档位）担任 **Executor**，承担边界清晰的子任务、测试循环与压测验证。
 - **无缝断点续做与跨会话接力：** 每个任务的当前状态、`Next` 动作、关键决策、已测版本与证据路径都结构化沉淀在本地任务板中；遇到上下文压缩、会话中断或切换模型 / Harness 时，新开会话并绑定 `/task <id> <role|solo>` 即可直接接续，无需重复交代背景。
-- **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `close-task`）保障原子写入与 GPU / 端口 / 工作区互斥锁。
+- **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `compact-task` / `close-task`）保障原子写入、任务板膨胀软提醒，以及带 `--pid`/`--ttl` 过期提示的 GPU / 端口 / 工作区互斥锁。
 - **干净的任务分叉（`/fork-task`）：** 将已验证的基线上下文和关键决策分叉为新的并行或探索任务，同时让原任务板及活跃资源声明保持完全不受污染。
 - **显式会话绑定与清理技能（`/task`、`/local-tests-cleaner`）：** 无需读取其他任务板即可绑定单个任务，关闭任务时沉淀包含验证与证据清单的 `README.md` 归档，并在保护已登记基线的前提下显式清理临时产物。
 
