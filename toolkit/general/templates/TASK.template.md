@@ -11,8 +11,8 @@
 - Reviewer: (optional)
 - Next: (owner — one actionable step)
 - Workspace: (real path; branch; tested revision)
-- Records: (path to `.coworkers/tasks/<task_id>/README.md`)
-- Plan: (stage link; do not copy plan here)
+- Records: `.coworkers/tasks/<task_id>/README.md`
+- Plan: (`.coworkers/tasks/<task_id>/stages/NN_slug.md`; do not copy plan here)
 - Blocked by / Unblock: (only when blocked)
 
 ## Scope and acceptance
@@ -20,7 +20,7 @@
 - Write scope & non-goals: (intended scope is not a claim)
 - Acceptance: (checks, thresholds, exceptions)
 - Planner-owned acceptance check (before `ready`): (plan/command, expected result, negative cases; WORKFLOW.md §2)
-- Dependencies: (register cross-task uses in `shared.md`)
+- Dependencies: (register shared tools/baselines in `.coworkers/shared/README.md`)
 
 ## Open questions
 

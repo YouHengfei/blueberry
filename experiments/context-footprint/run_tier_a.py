@@ -32,7 +32,7 @@ from grade import grade_scenario, summarize  # noqa: E402
 ROUTER_BUDGET_WORDS = 110
 OVERHEAD_BUDGET_WORDS = 180  # router + skill descriptions + harness boilerplate delta
 
-SKILL_SOURCE = Path(__file__).resolve().parents[2] / "toolkit/general/skills/local-tests-cleaner"
+SKILL_SOURCE = Path(__file__).resolve().parents[2] / "toolkit/general/skills/task-cleaner"
 ROUTER_SOURCE = Path(__file__).resolve().parents[2] / "toolkit/general/system-prompts/project.md"
 
 
@@ -57,7 +57,7 @@ def install_workspace_assets(workspace: Path) -> None:
     (workspace / "AGENTS.md").write_text(
         f"<!-- blueberry:router:start -->\n{router}<!-- blueberry:router:end -->\n"
     )
-    shutil.copytree(SKILL_SOURCE, workspace / ".agents/skills/local-tests-cleaner")
+    shutil.copytree(SKILL_SOURCE, workspace / ".agents/skills/task-cleaner")
 
 
 def run_scenario(pi, workspace, base, scenario, out_dir):

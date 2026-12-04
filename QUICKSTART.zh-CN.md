@@ -12,10 +12,10 @@
 
 | 核心概念 | 含义 | 存放位置 |
 |---|---|---|
-| **Task（任务）** | 一个明确目标，包含实时状态、决策、交接记录和最终归档。 | `.coworkers/state/tasks/<id>.md`（实时任务板）<br>`.coworkers/tasks/<id>/README.md`（本地持久化归档） |
-| **Stage（阶段）** | 大型多步骤任务的可选详细计划/实验记录；小型或 `solo` 任务直接跳过即可。 | `.coworkers/tasks/<id>/stages/NN_*.md` |
-| **Cowork（默认）vs Solo** | **Cowork：** 跨会话/跨模型的 `Planner` + `Executor`（+ 可选 `Reviewer`）协同。<br>**Solo（按需）：** 单会话端到端负责，不拆分角色，仍保留可追踪的任务板。 | 任务板中的 `Mode: cowork` 或 `Mode: solo` |
-| **Claims（资源声明）** | 跨并行会话对共享 GPU、TCP 端口或临时目录的互斥锁，防止互相踩踏。 | `.coworkers/state/shared.md`（由 `coord.py` 原子管理） |
+| **Task（任务）** | 聚合在单个目录下的任务空间，含进展总览、实时状态、阶段文档与运行产物。 | `.coworkers/tasks/<id>/README.md`（总览与关键产物）<br>`.coworkers/tasks/<id>/state.md`（实时任务板） |
+| **Stage（阶段）** | 多步骤任务的可选阶段计划、审阅结论与关键产物清单；小型或 `solo` 任务直接跳过即可。 | `.coworkers/tasks/<id>/stages/NN_*.md` |
+| **Cowork（默认）vs Solo** | **Cowork：** 跨会话/跨模型的 `Planner` + `Executor`（+ 可选 `Reviewer`）协同。<br>**Solo（按需）：** 单会话端到端负责，不拆分角色，仍保留可追踪的任务板。 | `state.md` 中的 `Mode: cowork` 或 `Mode: solo` |
+| **Shared 与 Claims** | 跨并行会话对共享 GPU、TCP 端口或目录的互斥锁，以及跨任务复用的评测脚本与基线。 | `.coworkers/shared/README.md`（由 `coord.py` 原子管理）及 `shared/{scripts,baselines}/` |
 
 ---
 
@@ -76,7 +76,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 /task startup_latency executor
 ```
 
-*（Codex CLI 中使用 `$task`。）* Executor **只读取** `startup_latency.md`，用 `coord.py claim` 原子申请 GPU/端口，跑完测试压测后释放锁，并将指标与日志路径回交（`State: review`）。
+*（Codex CLI 中使用 `$task`。）* Executor 默认**只读取** `tasks/startup_latency/state.md`（及当前活跃阶段），用 `coord.py claim` 原子申请 GPU/端口，在 `tasks/startup_latency/runs/` 下跑完测试压测后释放锁，并将指标与完整产物路径回交（`State: review`）。
 
 **第 3 步 — 终端 A（Planner）：**
 让 Planner 审阅 Executor 的实现状态与证据，验收通过（或打回返工），沉淀 `.coworkers/tasks/startup_latency/README.md`，并执行 `coord.py close-task`。
@@ -117,11 +117,11 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 ### 场景 E — 安全收尾与显式清理
 
 1. **关闭任务（长周期迭代注意定期整理）：** 在 `.coworkers/tasks/<id>/README.md` 补全验收结论、复现命令与产物去留处置，确认释放所有资源声明后，由 Planner/Owner 执行 `coord.py close-task`。在跨多轮 Sprint 的长任务中，若 `handoff` 提示任务板过长，可运行 `coord.py compact-task --task <id>` 将较早的交接日志无损归档到 `history.md`；建议每 3–5 个阶段安排一次重构/整合阶段（或 `close-task` + `/fork-task`）保持架构与测试耗时健康。
-2. **显式清理临时产物：** 需要释放 `local_tests/` 磁盘空间时，手动调用：
+2. **显式清理运行产物：** 需要释放 `tasks/<id>/runs/` 磁盘空间时，手动调用：
    ```text
-   /local-tests-cleaner task startup_latency
+   /task-cleaner task startup_latency
    ```
-   仅清理低风险的过期/失败产物，始终保护 `shared.md` 中登记的基线与 `.coworkers/tasks/<id>/README.md` 长期归档。
+   仅清理低风险的过期/失败产物，始终保护 `shared/` 中登记的公共评测脚本、黄金基线与 `.coworkers/tasks/<id>/README.md` 长期归档。
 
 ---
 
@@ -131,7 +131,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 |---|---|---|---|---|
 | 绑定任务与角色 / Solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
 | 干净分叉新任务 | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
-| 显式清理临时产物与压缩日志 | `/skill:local-tests-cleaner` | `/local-tests-cleaner` | `$local-tests-cleaner` | `/local-tests-cleaner` |
+| 显式清理运行产物与压缩日志 | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | 查看全局任务与资源锁面板（含 `[STALE?]` 过期提示） | `python3 .coworkers/tools/coord.py status --format text` | 同左 | 同左 | 同左 |
 | 无损归档较早的交接记录 | `python3 .coworkers/tools/coord.py compact-task --task <id>` | 同左 | 同左 | 同左 |
 
@@ -142,7 +142,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 | 不要这样（Don't） | 建议这样（Do） |
 |---|---|
 | 任务不明确时放任 Agent 猜测“最近改过的那个任务”。 | 明确说出任务名，或用 `/task` 从已有任务中选择（或明确进入仅讨论模式）。 |
-| 手动编辑 `shared.md` 里的 Claims 表格，或删除 `.coworkers/state/locks/*.lock`。 | 始终用 `coord.py claim` / `annotate` / `release`（建议附带 `--pid` / `--ttl`，方便 `coord.py status` 标出 `[STALE?]`）；锁文件按设计应长期保留。 |
+| 手动编辑 `shared/README.md` 里的 Claims 表格，或删除 `.coworkers/.locks/*.lock`。 | 始终用 `coord.py claim` / `annotate` / `release`（建议附带 `--pid` / `--ttl`，方便 `coord.py status` 标出 `[STALE?]`）；锁文件按设计应长期保留。 |
 | 每开一个任务就默认新建 Git worktree。 | 单目标工作默认留在当前 checkout；仅当并行编辑冲突或明确需要时再建 worktree（注意 editable `.venv` 不会在 worktree 间隔离）。 |
 | 把两个不相关目标或两个 Planner 塞进同一张任务板。 | 保持单任务单 Planner，并行规划或分叉实验请用 `/fork-task` 或新建任务。 |
 | 以为在 `blueberry` 仓库里 `git pull` 就会自动更新目标项目。 | 目标项目是独立本地拷贝，请使用显式的 [更新提示词](README.zh-CN.md#更新已有安装) 做对比合并，保护本地改动与实时任务板。 |

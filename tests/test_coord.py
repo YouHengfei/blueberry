@@ -30,9 +30,9 @@ class CoordinationTests(unittest.TestCase):
         self.store = coord.Store(self.root)
         self.shared = SHARED_TEMPLATE.read_text()
         self.store.update(coord.SHARED, "missing", self.shared)
-        self.board = ".coworkers/state/tasks/task_a.md"
+        self.board = ".coworkers/tasks/task_a/state.md"
         self.store.update(self.board, "missing", "# Task A\n")
-        self.store.update(".coworkers/state/tasks/task_b.md", "missing", "# Task B\n")
+        self.store.update(".coworkers/tasks/task_b/state.md", "missing", "# Task B\n")
 
     def cli(self, *args, content=None):
         return subprocess.run([sys.executable, str(HELPER), "--root", str(self.root), *args],
@@ -123,7 +123,7 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(self.claims()[0]["job"], "PID 123; log path")
         self.store.change_claim("release", "task_a", "session-a", claim_id=claim_id)
         self.assertEqual(self.claims(), [])
-        self.assertTrue(list((self.root / ".coworkers/state/locks").glob("*.lock")))
+        self.assertTrue(list((self.root / ".coworkers/.locks").glob("*.lock")))
         with self.assertRaises(coord.CoordinationError):
             self.store.change_claim("release", "task_a", "session-a", claim_id=claim_id)
 
@@ -182,8 +182,9 @@ class CoordinationTests(unittest.TestCase):
                 coord.parse_claims(content)
 
     def test_disallowed_targets_and_task_ids(self):
-        for target in ("README.md", "../outside.md", "/tmp/outside.md", ".coworkers/state/../x.md",
-                       ".coworkers/tasks/task_a/README.md", ".coworkers/state/tasks/bad-task.md"):
+        for target in ("README.md", "../outside.md", "/tmp/outside.md", ".coworkers/shared/../x.md",
+                       ".coworkers/tasks/task_a/README.md", ".coworkers/state/tasks/task_a.md",
+                       ".coworkers/tasks/bad-task/state.md"):
             with self.subTest(target=target), self.assertRaises(coord.CoordinationError):
                 self.store.update(target, "missing", "must not write")
         for task in ("Task", "a__b", "../x", "x" * 65):
@@ -200,14 +201,12 @@ class CoordinationTests(unittest.TestCase):
             self.store.snapshot(self.board)
         self.assertEqual(outside.read_text(), "protected")
         board.unlink()
-        tasks = board.parent
-        for child in tasks.iterdir():
-            child.unlink()
-        tasks.rmdir()
-        tasks.symlink_to(self.root, target_is_directory=True)
+        task_dir = board.parent
+        task_dir.rmdir()
+        task_dir.symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(coord.CoordinationError):
             self.store.update(self.board, "missing", "no")
-        self.assertFalse((self.root / "task_a.md").exists())
+        self.assertFalse((self.root / "state.md").exists())
 
     def test_noncanonical_root_and_cross_device_guard(self):
         with self.assertRaises(coord.CoordinationError):
@@ -227,9 +226,9 @@ class CoordinationTests(unittest.TestCase):
             self.store.snapshot(self.board)
 
     def test_symlink_lock_is_rejected(self):
-        name = ".coworkers/state/tasks/task_c.md"
+        name = ".coworkers/tasks/task_c/state.md"
         key = hashlib.sha256(name.encode()).hexdigest()
-        lock = self.root / f".coworkers/state/locks/{key}.lock"
+        lock = self.root / f".coworkers/.locks/{key}.lock"
         lock.symlink_to(self.root / self.board)
         with self.assertRaises(coord.CoordinationError):
             self.store.update(name, "missing", "# C\n")
@@ -260,7 +259,7 @@ class CoordinationTests(unittest.TestCase):
                               "--expected", self.store.snapshot(self.board)["revision"], content="new")
             self.assertEqual(result.returncode, 4, result.stderr)
             self.assertLess(time.monotonic() - start, 3)
-            other = self.cli("update", ".coworkers/state/tasks/task_c.md", "--expected", "missing", content="# C\n")
+            other = self.cli("update", ".coworkers/tasks/task_c/state.md", "--expected", "missing", content="# C\n")
             self.assertEqual(other.returncode, 0, other.stderr)
 
     def test_unsupported_platform_fails_explicitly(self):
@@ -317,7 +316,7 @@ class CoordinationTests(unittest.TestCase):
         processes = []
         for task in ("task_a", "task_b"):
             process = subprocess.Popen([sys.executable, str(HELPER), "--root", str(fresh), "update",
-                                        f".coworkers/state/tasks/{task}.md", "--expected", "missing"],
+                                        f".coworkers/tasks/{task}/state.md", "--expected", "missing"],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, text=True)
             process.stdin.write(f"# {task}\n")
@@ -327,7 +326,7 @@ class CoordinationTests(unittest.TestCase):
         for process in processes:
             _, error = process.communicate(timeout=10)
             self.assertEqual(process.returncode, 0, error)
-        self.assertEqual(len(list((fresh / ".coworkers/state/tasks").glob("*.md"))), 2)
+        self.assertEqual(len(list((fresh / ".coworkers/tasks").glob("*/state.md"))), 2)
 
     def test_simultaneous_claims_one_wins(self):
         processes = []
@@ -389,6 +388,7 @@ class CoordinationTests(unittest.TestCase):
         payload = json.loads(init.stdout)
         self.assertTrue(payload["record_created"])
         self.assertTrue((self.root / ".coworkers/tasks/multi_agent_bus/README.md").is_file())
+        self.assertTrue((self.root / ".coworkers/tasks/README.md").is_file())
         self.assertIn("| multi_agent_bus |", self.store.snapshot("COWORKERS.md")["content"])
         # Duplicate init-task fails closed with stale/conflict exit 3.
         dup = self.cli("init-task", "--task", "multi_agent_bus", "--goal", "Duplicate")
@@ -422,7 +422,7 @@ class CoordinationTests(unittest.TestCase):
         coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
         self.store.update("COWORKERS.md", "missing", coworkers)
         self.store.init_task("parallel_ho", "Concurrent append check", "planner/agy-1")
-        board = ".coworkers/state/tasks/parallel_ho.md"
+        board = ".coworkers/tasks/parallel_ho/state.md"
         procs = []
         with self.store.lock(board):
             procs.append(subprocess.Popen(
@@ -499,19 +499,33 @@ class CoordinationTests(unittest.TestCase):
         data = json.loads(closed.stdout)
         self.assertEqual(data["outcome"], "done")
         self.assertTrue(data["index_removed"])
-        board_text = self.store.snapshot(".coworkers/state/tasks/close_me.md")["content"]
+        self.assertTrue(data["archived"])
+        board_text = self.store.snapshot(".coworkers/tasks/close_me/state.md")["content"]
         self.assertIn("- State: done", board_text)
         self.assertIn("closed (done): 52/52 tests pass", board_text)
         self.assertIn("scratch deleted", board_text)
         index_text = self.store.snapshot("COWORKERS.md")["content"]
         self.assertNotIn("| close_me |", index_text)
         self.assertIn("| keep_me |", index_text)
+        archive_text = self.store.snapshot(coord.TASKS_INDEX)["content"]
+        self.assertIn("| close_me | done |", archive_text)
+
+        # Default status hides closed tasks and summarizes count; --all shows them.
+        st_active = self.cli("status", "--format", "text").stdout
+        self.assertNotIn("close_me [done]", st_active)
+        self.assertIn("keep_me [ready]", st_active)
+        self.assertIn("Closed tasks: 1 (pass --all", st_active)
+        st_all = self.cli("status", "--format", "text", "--all").stdout
+        self.assertIn("close_me [done]", st_all)
+        self.assertIn("keep_me [ready]", st_all)
+        self.assertNotIn("Closed tasks:", st_all)
 
         # Cancelled outcome also works cleanly.
         canc = self.cli("close-task", "--task", "keep_me", "--by", "planner/agy-1",
                         "--outcome", "cancelled", "--verdict", "superseded by design change")
         self.assertEqual(canc.returncode, 0, canc.stderr)
-        self.assertIn("- State: cancelled", self.store.snapshot(".coworkers/state/tasks/keep_me.md")["content"])
+        self.assertIn("- State: cancelled", self.store.snapshot(".coworkers/tasks/keep_me/state.md")["content"])
+        self.assertIn("| keep_me | cancelled |", self.store.snapshot(coord.TASKS_INDEX)["content"])
 
     def test_fork_task_keeps_origin_untouched_and_carries_context(self):
         coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
@@ -521,9 +535,9 @@ class CoordinationTests(unittest.TestCase):
         self.store.record_entry("origin_task", "handoff", "executor/codex-1", "Baseline 18.4s on GPU 0", state="running")
         self.claim(("host/node0/device/0",), task="origin_task", session="exec-1")
 
-        origin_board_before = (self.root / ".coworkers/state/tasks/origin_task.md").read_bytes()
+        origin_board_before = (self.root / ".coworkers/tasks/origin_task/state.md").read_bytes()
         origin_readme_before = (self.root / ".coworkers/tasks/origin_task/README.md").read_bytes()
-        shared_before = (self.root / ".coworkers/state/shared.md").read_bytes()
+        shared_before = (self.root / coord.SHARED).read_bytes()
 
         forked = self.cli(
             "fork-task", "--from", "origin_task", "--task", "forked_plan",
@@ -540,11 +554,11 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(data["decisions_copied"], 1)
 
         # Origin board, origin README, and shared claims must be byte-for-byte untouched.
-        self.assertEqual((self.root / ".coworkers/state/tasks/origin_task.md").read_bytes(), origin_board_before)
+        self.assertEqual((self.root / ".coworkers/tasks/origin_task/state.md").read_bytes(), origin_board_before)
         self.assertEqual((self.root / ".coworkers/tasks/origin_task/README.md").read_bytes(), origin_readme_before)
-        self.assertEqual((self.root / ".coworkers/state/shared.md").read_bytes(), shared_before)
+        self.assertEqual((self.root / coord.SHARED).read_bytes(), shared_before)
 
-        board = self.store.snapshot(".coworkers/state/tasks/forked_plan.md")["content"]
+        board = self.store.snapshot(".coworkers/tasks/forked_plan/state.md")["content"]
         self.assertIn("- Forked from: origin_task", board)
         self.assertIn("- State: ready", board)
         self.assertIn("- Planner: planner/claude-2", board)
@@ -571,7 +585,7 @@ class CoordinationTests(unittest.TestCase):
 
     def test_status_parses_bold_labels_backtick_state_and_status_alias(self):
         self.store.update(
-            ".coworkers/state/tasks/styled_board.md",
+            ".coworkers/tasks/styled_board/state.md",
             "missing",
             "# Task: styled_board\n\n## Snapshot\n\n"
             "- **Status:** `running`\n"
@@ -580,12 +594,16 @@ class CoordinationTests(unittest.TestCase):
             "- **Purpose:** Isolate FP16 accuracy gap\n",
         )
         self.store.update(
-            ".coworkers/state/tasks/backtick_state.md",
+            ".coworkers/tasks/backtick_state/state.md",
             "missing",
             "# Task: backtick_state\n\n## Snapshot\n\n"
             "- State: `review`\n"
             "- Next: **important** verify diff\n",
         )
+        # Historical README-only task folder and binary runs/ must not break status().
+        only_rec = self.root / ".coworkers/tasks/archive_only"
+        only_rec.mkdir(parents=True)
+        (only_rec / "README.md").write_bytes(b"\xffARCHIVE_ONLY")
         summary = self.store.status()
         by_id = {t["task"]: t for t in summary["tasks"]}
         self.assertEqual(by_id["styled_board"]["state"], "running")
@@ -602,7 +620,7 @@ class CoordinationTests(unittest.TestCase):
         cw = self.cli("init-task", "--task", "cw_task", "--goal", "Multi-agent feature", "--planner", "planner/agy-1")
         self.assertEqual(cw.returncode, 0, cw.stderr)
         self.assertEqual(json.loads(cw.stdout)["mode"], "cowork")
-        cw_board = self.store.snapshot(".coworkers/state/tasks/cw_task.md")["content"]
+        cw_board = self.store.snapshot(".coworkers/tasks/cw_task/state.md")["content"]
         self.assertIn("- Mode: cowork", cw_board)
         self.assertIn("- Executors:", cw_board)
 
@@ -611,7 +629,7 @@ class CoordinationTests(unittest.TestCase):
                         "--goal", "Fix flaky timeout in one session", "--owner", "solo/agy-1")
         self.assertEqual(solo.returncode, 0, solo.stderr)
         self.assertEqual(json.loads(solo.stdout)["mode"], "solo")
-        solo_board = self.store.snapshot(".coworkers/state/tasks/solo_fix.md")["content"]
+        solo_board = self.store.snapshot(".coworkers/tasks/solo_fix/state.md")["content"]
         self.assertIn("- Mode: solo", solo_board)
         self.assertIn("- Owner: solo/agy-1", solo_board)
         self.assertNotIn("- Executors:", solo_board)
@@ -630,7 +648,7 @@ class CoordinationTests(unittest.TestCase):
                         "--mode", "cowork", "--planner", "planner/agy-1")
         self.assertEqual(f_cw.returncode, 0, f_cw.stderr)
         self.assertEqual(json.loads(f_cw.stdout)["mode"], "cowork")
-        self.assertIn("- Executors:", self.store.snapshot(".coworkers/state/tasks/cw_escalated.md")["content"])
+        self.assertIn("- Executors:", self.store.snapshot(".coworkers/tasks/cw_escalated/state.md")["content"])
 
         # Solo task supports milestone logging and clean close-task.
         self.assertEqual(self.cli("handoff", "--task", "solo_fix", "--by", "solo/agy-1",
@@ -638,7 +656,7 @@ class CoordinationTests(unittest.TestCase):
         closed = self.cli("close-task", "--task", "solo_fix", "--by", "solo/agy-1",
                           "--verdict", "Self-check passed; no regressions")
         self.assertEqual(closed.returncode, 0, closed.stderr)
-        self.assertIn("- State: done", self.store.snapshot(".coworkers/state/tasks/solo_fix.md")["content"])
+        self.assertIn("- State: done", self.store.snapshot(".coworkers/tasks/solo_fix/state.md")["content"])
 
     def test_handoff_warnings_and_lossless_compact_task(self):
         coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
@@ -664,7 +682,7 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(data["archived"], 12)
         self.assertEqual(data["remaining_handoffs"], 5)
 
-        board = self.store.snapshot(".coworkers/state/tasks/long_task.md")["content"]
+        board = self.store.snapshot(".coworkers/tasks/long_task/state.md")["content"]
         self.assertIn("Binding constraint D1", board)
         self.assertIn("Binding constraint D2", board)
         self.assertNotIn("sprint_01 done", board)
@@ -729,6 +747,71 @@ class CoordinationTests(unittest.TestCase):
             now=_dt(2026, 12, 1, 11, 5),
         )
         self.assertEqual(hints, ["age 65m > ttl 30m"])
+
+    def test_migrate_layout_guards_active_claims_and_migrates_v2_cleanly(self):
+        v2 = self.root / "v2repo"
+        (v2 / ".coworkers/state/tasks").mkdir(parents=True)
+        (v2 / ".coworkers/state/locks").mkdir(parents=True)
+        (v2 / ".coworkers/state/locks/abc.lock").write_text("")
+        (v2 / "COWORKERS.md").write_text(
+            "# COWORKERS\nLayout: task-scoped v2.\nShared: `.coworkers/state/shared.md`\n"
+            "Task state lives at `.coworkers/state/tasks/<task_id>.md`.\n\n"
+            "## Active task index\n\n| Added | Task ID | Purpose | State board |\n|---|---|---|---|\n"
+            "| 2026-12-01 | legacy_task | Migrate me | `.coworkers/state/tasks/legacy_task.md` |\n"
+        )
+        active_shared = coord.render_claims(
+            self.shared,
+            [{"claim": "a" * 32, "task": "legacy_task", "session": "s1",
+              "resources": ["host/n0/device/0"], "since": "2026-12-01 10:00", "job": "busy"}],
+        )
+        (v2 / ".coworkers/state/shared.md").write_text(active_shared)
+        (v2 / ".coworkers/state/tasks/legacy_task.md").write_text(
+            "# Task: legacy_task\n\n## Current state\n\n- State: review\n- Stage: 01_test\n"
+            "- Next: planner — review\n- Dependencies: register in `shared.md` (`shared.md`)\n"
+        )
+        (v2 / "local_tests/legacy_task/run_01").mkdir(parents=True)
+        (v2 / "local_tests/legacy_task/run_01/trace.json").write_text("{}\n")
+
+        # Refuses while legacy claims are active (paused-writer gate, exit 3).
+        blocked = subprocess.run(
+            [sys.executable, str(HELPER), "--root", str(v2), "migrate-layout", "--apply"],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(blocked.returncode, 3, blocked.stderr)
+
+        # Clear active claims; dry-run reports changes without writing.
+        (v2 / ".coworkers/state/shared.md").write_text(self.shared)
+        dry = subprocess.run(
+            [sys.executable, str(HELPER), "--root", str(v2), "migrate-layout", "--dry-run"],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        dry_data = json.loads(dry.stdout)
+        self.assertFalse(dry_data["applied"])
+        self.assertTrue(dry_data["moved_shared"])
+        self.assertEqual(len(dry_data["moved_boards"]), 1)
+        self.assertTrue((v2 / ".coworkers/state/shared.md").exists())
+        self.assertFalse((v2 / ".coworkers/shared/README.md").exists())
+
+        # Apply with --move-local-tests moves shared, task boards, and local_tests cleanly.
+        applied = subprocess.run(
+            [sys.executable, str(HELPER), "--root", str(v2), "migrate-layout", "--apply", "--move-local-tests"],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertTrue((v2 / ".coworkers/shared/README.md").is_file())
+        self.assertTrue((v2 / ".coworkers/tasks/README.md").is_file())
+        self.assertTrue((v2 / ".coworkers/tasks/legacy_task/state.md").is_file())
+        self.assertTrue((v2 / ".coworkers/tasks/legacy_task/runs/run_01/trace.json").is_file())
+        self.assertFalse((v2 / ".coworkers/state").exists())
+        self.assertFalse((v2 / "local_tests").exists())
+        self.assertIn(".coworkers/tasks/<task_id>/state.md", (v2 / "COWORKERS.md").read_text())
+        self.assertIn(".coworkers/tasks/legacy_task/state.md", (v2 / "COWORKERS.md").read_text())
+        migrated_board = (v2 / ".coworkers/tasks/legacy_task/state.md").read_text()
+        self.assertIn("in `.coworkers/shared/README.md` (`.coworkers/shared/README.md`)", migrated_board)
+        self.assertNotIn("`shared.md`", migrated_board)
+        st = coord.Store(v2).status()
+        self.assertEqual([t["task"] for t in st["tasks"]], ["legacy_task"])
 
 
 if __name__ == "__main__":

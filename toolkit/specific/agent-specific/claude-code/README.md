@@ -43,13 +43,13 @@ Verified against official Claude Code memory and skills documentation:
 - Never blanket-ignore `.claude/` in Git exclude rules (teams often track `.claude/skills/`,
   `.claude/rules/`, `.claude/settings.json`, or store `.claude/worktrees/`). Exclude only
   untracked blueberry-installed paths (`/.claude/rules/blueberry.md`,
-  `/.claude/skills/local-tests-cleaner/`, `/.claude/skills/task/`).
+  `/.claude/skills/task-cleaner/`, `/.claude/skills/task/`).
 - Never modify `~/.claude/` global files or settings during project setup.
 
 ## Skills, `/task` and subagents
 
 - Skills under `.claude/skills/<name>/SKILL.md` are exposed directly as `/<name>` (e.g.,
-  `/task` and `/local-tests-cleaner`). Check `~/.claude/skills/` and managed skills for
+  `/task` and `/task-cleaner`). Check `~/.claude/skills/` and managed skills for
   collisions; avoid the reserved name `synced`.
 - **`disable-model-invocation: true` is enforced:** Claude Code hides marked skills from
   automatic model invocation, prevents preloading them into subagents, and keeps them

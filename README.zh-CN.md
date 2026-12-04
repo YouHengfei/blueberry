@@ -9,42 +9,59 @@
 
 ## 核心特性
 
+- **以任务为中心的聚合目录（Task-centric v3）：** 每个任务完整聚合在同一个目录（`.coworkers/tasks/<id>/`）下，包含面向人阅读的总览与关键产物清单（`README.md`）、实时状态板（`state.md`）、阶段计划与审阅结论（`stages/`）以及测试脚本/日志/Trace 产物（`runs/`）；跨任务互斥锁与可复用评测脚本/基线则统一收拢在 `.coworkers/shared/`。
 - **Cowork（默认）与 Solo 双模式：** 支持跨会话/跨 Harness 的 `Planner ↔ Executor（+ Reviewer）` 协作，也支持 opt-in 的 `Solo` 单会话模式，无需拆分角色仍保留可追踪的任务板。
 - **分档模型协同（兼顾质量、速度与成本）：** 用高推理能力模型（高思考档位）担任 **Planner**，与你共创方案、向 Executor 发布可执行任务并审阅实现状态与证据；用更快、更低成本的模型（或低思考档位）担任 **Executor**，承担边界清晰的子任务、测试循环与压测验证。
-- **无缝断点续做与跨会话接力：** 每个任务的当前状态、`Next` 动作、关键决策、已测版本与证据路径都结构化沉淀在本地任务板中；遇到上下文压缩、会话中断或切换模型 / Harness 时，新开会话并绑定 `/task <id> <role|solo>` 即可直接接续，无需重复交代背景。
-- **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `compact-task` / `close-task`）保障原子写入、任务板膨胀软提醒，以及带 `--pid`/`--ttl` 过期提示的 GPU / 端口 / 工作区互斥锁。
-- **干净的任务分叉（`/fork-task`）：** 将已验证的基线上下文和关键决策分叉为新的并行或探索任务，同时让原任务板及活跃资源声明保持完全不受污染。
-- **显式会话绑定与清理技能（`/task`、`/local-tests-cleaner`）：** 无需读取其他任务板即可绑定单个任务，关闭任务时沉淀包含验证与证据清单的 `README.md` 归档，并在保护已登记基线的前提下显式清理临时产物。
+- **无缝断点续做与跨会话接力：** 每个任务的当前状态、`Next` 动作、关键决策、已测版本与完整产物路径都结构化沉淀在本地目录中；遇到上下文压缩、会话中断或切换模型 / Harness 时，新开会话并绑定 `/task <id> <role|solo>` 即可直接接续，无需重复交代背景。
+- **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `compact-task` / `close-task` / `migrate-layout`）保障原子写入、任务板膨胀软提醒，以及带 `--pid`/`--ttl` 过期提示的 GPU / 端口 / 工作区互斥锁。
+- **显式会话绑定、分叉与清理技能（`/task`、`/fork-task`、`/task-cleaner`）：** 无需读取其他任务板即可绑定单个任务，分叉并行实验不污染原任务，关闭任务时自动归档至 `.coworkers/tasks/README.md`，并在保护 `shared/` 公共脚本与基线的前提下显式清理 `runs/` 临时产物。
 
 ## 设计理念
 
-- **低上下文侵入（Low contextual aggressiveness）：** 仅常驻一个极短的路由提示词（≤110 词），按需加载选定任务及当前计划/证据——绝不把所有任务板、完整手册或原始日志塞进每次请求。
+- **低上下文侵入（Low contextual aggressiveness）：** 仅常驻一个极短的路由提示词（≤110 词），进入任务时默认只加载 `COWORKERS.md`、`tasks/<id>/state.md` 与当前活跃 `stages/NN_*.md`；需要排查问题、审阅或对比时再**按需精准读取**特定的 `runs/` 日志、历史阶段或 `shared/` 基线——既不把无关任务塞进每次请求，也不会因过度限制而漏读关键证据。
 - **关键节点人机协同（Human-in-the-loop）：** 仅在需求模糊、范围/风险变更、角色冲突、破坏性清理、最终验收和代码发布时向人确认，而非在每个常规步骤反复打断。
-- **任务隔离，共享协调：** 角色绑定在具体任务上且与具体 Agent 工具解耦；跨任务仅共享原子资源声明、跨任务依赖和项目入口指针。
-- **高可读证据与小而确定的机制：** 历史记录按时间**底部追加**，明确区分通过项、失败项与已批准例外；用确定性的文件锁小工具替代常驻守护进程、数据库、自动抢占或静默改写规则。
+- **任务隔离，共享协调：** 角色绑定在具体任务上且与具体 Agent 工具解耦；跨任务仅共享原子资源声明、`shared/{scripts,baselines}/` 公共评测资产和项目入口指针。
+- **高可读证据与终端路径一致性：** 历史记录按时间**底部追加**，阶段验收时同步更新 `tasks/<id>/README.md`；凡是在终端回复中向用户展示的 Trace / 对比结果路径，必须原样记录在 `stages/` 与 `README.md` 中，绝不只藏在临时运行目录里。
 
 工作流演进遵循：**发现摩擦 → 提出方案 → 人工批准 → 显式合入 → 验证**，绝不静默篡改长期指令。
+
+## 低成本上下文开销与按需隔离实验结果
+
+重型多 Agent 框架往往在每一轮对话中注入数千词的角色手册、历史日志与其他任务状态，不仅推高 API Token 成本、破坏 Prompt Cache 命中率，还会造成跨任务上下文污染。`blueberry` 通过 **[context-footprint 实验套件](experiments/context-footprint/README.md)** 对真实组装请求做确定性抓包与行为评估：
+
+| 评估项 / 实验场景 | 实测结果 | 如何降低 Token 成本并保持会话干净 |
+|---|---|---|
+| **常驻路由（`AGENTS.md`）** | **`108` 词**（静态上限 `≤110` 词；Pi `1.6.x` 真实请求抓包系统提示词增量仅 **`+122`～`+150` 词**） | 每轮固定开销极低，最大化保留 Prompt Cache 前缀复用 |
+| **`general_no_task`（Tier A）** | **PASS（`0` 泄漏）** | 普通代码问答**零加载**任务板、工作流手册与运行日志 |
+| **`task_isolation_alpha`（Tier A）** | **PASS（`0` 泄漏）** | 处理任务 A 时仅加载 `tasks/A/state.md` 与当前阶段；并行任务 B、非活跃阶段及 `runs/` 日志完全隔离 |
+| **`evidence_scoping` & `shared_and_record`（Tier A）** | **PASS（按需精准读取）** | 排查单个 `runs/` 日志或查阅 `shared/README.md` 时仅引入目标文件——既有完整判断依据，又绝不全量扫盘 |
+| **行为安全护栏（Tier B `pi-mock` + 评分器）** | **PASS（`6/6` 场景通过）** | 验证任务不明确先提问、`coord.py` 原子写入、拒绝未授权顺手删日志、禁止擅自弱化验收标准 |
 
 ## 接入项目后的目录布局
 
 ```text
 AGENTS.md                            # 共享路由入口（带标记块的增量合并）
 .agents/skills/<name>/SKILL.md       # 共享显式技能（Pi + Antigravity + Codex）
-COWORKERS.md                         # 精简项目索引与指针
+COWORKERS.md                         # 精简项目入口与活跃任务索引
 .coworkers/
   WORKFLOW.md                        # 按需阅读的工作流指南
-  state/
-    shared.md                        # 全局唯一的资源声明与保护清单
-    tasks/<task_id>.md               # 选中任务的实时状态、决策与交接记录
-    locks/                           # coord.py 持久化锁文件（非作业租约）
-  tasks/<task_id>/
-    README.md                        # 本地持久化任务归档与最终结论（随 .coworkers/ 被 .gitignore 忽略）
-    stages/NN_short_description.md   # 可选的阶段执行计划/实验记录
-  tools/{coord.py,README.md}         # Python 标准库原子协调工具
-local_tests/<task_id>/<run_id>/      # 临时测试与日志输出（非长期知识）
+  shared/
+    README.md                        # 全局唯一的资源声明、公共评测资产登记与保护清单
+    scripts/<tool_name>/             # 可选：跨任务复用的本地评测/打分/剖析脚本（如 accuracy 脚本）
+    baselines/<baseline_name>/       # 可选：跨任务复用的黄金基线分数与参考数据
+  tasks/
+    README.md                        # 任务目录结构说明 + 已关闭任务归档索引
+    <task_id>/
+      README.md                      # 面向人阅读的首选入口：进展总览与关键产物清单
+      state.md                       # coord.py 实时任务板：状态、Next、关键决策与最新交接
+      history.md                     # compact-task 按需归档的早期交接历史（>15 条时）
+      stages/NN_short_description.md # 可选阶段执行计划、审阅结论与关键产物路径
+      runs/<run_id>/                 # 单次运行的测试脚本、原始日志、Trace 与临时输出
+  tools/{coord.py,README.md}         # Python 标准库原子协调与迁移工具
+  .locks/                            # 隐藏的 coord.py 持久化文件锁目录
 ```
 
-接入不会侵占项目已有目录；多 worktree 协作时共用同一个规范协调根目录（canonical root），任务归档记录保留在各自任务 worktree 中。
+接入不会侵占项目已有目录（全部收拢于 `COWORKERS.md` 与 `.coworkers/` 内）；多 worktree 协作时共用同一个规范协调根目录（canonical root）。
 
 ## 支持的编码 Harness
 
@@ -60,20 +77,20 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 
 ## 使用指南与完整示例
 
-初次使用请先看 **[5 分钟快速上手指南](QUICKSTART.zh-CN.md)**，也可结合 [工作流手册](toolkit/general/WORKFLOW.md) 和 **[多任务与交接实战示例](examples/README.md)**（包含真实的 `COWORKERS.md`、`shared.md` 资源声明、多 Agent 交接日志和任务关闭归档样例）对照阅读：
+初次使用请先看 **[5 分钟快速上手指南](QUICKSTART.zh-CN.md)**，也可结合 [工作流手册](toolkit/general/WORKFLOW.md) 和 **[多任务与交接实战示例](examples/README.md)**（包含真实的 `COWORKERS.md`、`shared/README.md` 资源声明、多 Agent `state.md` 交接日志和任务 `README.md` 归档样例）对照阅读：
 
 | 常见意图 | 典型交互与行为 |
 |---|---|
 | 启动 / 加入任务（默认 Cowork） | “作为 Executor 处理任务 `startup_latency`” 或直接输入 `/task startup_latency executor`。 |
-| 单会话模式（Solo） | “新建 solo 任务 `fix_build` 来……” 或 `/task fix_build solo` — 单会话端到端完成，不拆分角色，仍保留任务板追踪与 `coord.py` 资源锁，随时可升级为 Cowork。 |
+| 单会话模式（Solo） | “新建 solo 任务 `fix_build` 来……” 或 `/task fix_build solo` — 单会话端到端完成，不拆分角色，仍保留 `state.md` 追踪与 `coord.py` 资源锁，随时可升级为 Cowork。 |
 | 分叉任务（Fork） | 使用 `/fork-task` 或 `coord.py fork-task` 将已有任务的上下文分叉为新任务（用于并行规划或尝试新方案），同时保持原任务板干净无污染。 |
 | 任务不明确 | Agent 列出相关已有任务、建议的新 `snake_case` 任务 ID，或进入仅讨论模式（绝不猜测最近修改的任务）。 |
 | 并行工作 | 默认留在当前 checkout；仅在并行编辑冲突或用户要求时创建独立 worktree，共享同一份 `coord.py` 状态。 |
-| 恢复会话 | 保持当前会话绑定；上下文压缩或恢复不确定时重新确认任务并刷新状态。 |
+| 恢复会话 | 保持当前会话绑定；上下文压缩或恢复不确定时重新确认任务并刷新 `state.md`。 |
 | 规划与核心实现 | Planner 负责范围、设计、核心/高复杂代码实现（适用时）、可执行计划以及 `ready` 前的验收测试。 |
-| 执行与验证 | Executor 负责委派子切片、测试/压测运行和日志证据，不得未经 Planner 批准弱化验收检查。 |
-| 结束任务 | 记录验收结论、可读任务 `README.md`、释放资源声明、给出产物保留/删除处置并调用 `coord.py close-task`。 |
-| 清理临时产物 | 显式调用 `/local-tests-cleaner`（默认按单任务清理；全局清理需单独授权）。 |
+| 执行与验证 | Executor 负责委派子切片、测试/压测运行和日志证据，确保关键产物路径完整写入 `stages/` 与 `README.md`，不得未经批准弱化验收检查。 |
+| 结束任务 | 补全任务 `README.md`、释放资源声明并调用 `coord.py close-task`（自动归档至 `tasks/README.md`）。 |
+| 清理临时产物 | 显式调用 `/task-cleaner`（默认清理单个任务的 `runs/` 并压缩任务板；全局清理需单独授权）。 |
 | 发布代码 | 保留本地实验历史，整理干净的待发布提交并验证，推送前征求人工确认。 |
 
 角色完全与 Harness/模型解耦——任何 Agent 或人都可以担任 Planner、Executor 或 Reviewer（也可单会话兼任，自检须如实标注）。详情见 [coord.py 使用说明](toolkit/general/tools/README.md)。
@@ -100,8 +117,8 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 ```text
 请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并按照其中的 Update procedure 更新当前项目及其已安装的 Harness。
 如果源码路径、项目根目录或目标 Harness 缺失或不明确，或当前项目尚未安装 blueberry，先询问我确认。
-请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md 或 .pi/skills/，须经批准后再平滑迁移）。
-如涉及目录结构或任务板格式变更，必须走文档化的停写窗口迁移流程；切勿将新版清理技能混用于未迁移的实时任务板。不要运行作业、不要执行清理，也不要 commit/push。
+请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md、.pi/skills/ 或 local-tests-cleaner，须经批准后再平滑迁移）。
+如涉及目录结构或任务板格式变更，必须走文档化的停写窗口迁移流程（coord.py migrate-layout）；切勿将新版清理技能混用于未迁移的实时任务板。不要运行作业、不要执行清理，也不要 commit/push。
 请报告已更新、已跳过和存在冲突的项目、所需的重载步骤，并简要说明本次新增的命令或技能。
 全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
@@ -114,14 +131,14 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并按照其中的 Uninstall procedure，从当前项目中卸载指定 Harness 的 blueberry 安装文件。
 如果源码路径、项目根目录或目标 Harness 缺失或不明确，先询问我确认；删除前先列出完整安装清单。
 仅移除 blueberry 安装的路由标记块、技能、提示词、协调脚本和工作流文档；在 info/exclude 中仅撤销已删除资产对应的 blueberry 排除规则（保留仍存在的未跟踪状态文件的排除项）。遇到不明确内容先询问后再恢复。
-默认完整保留 COWORKERS.md、.coworkers/ 下的任务记录与状态、local_tests 以及所有实验证据；如需删除这些内容必须另行获得明确批准。绝不停止运行中的作业或删除证据。
+默认完整保留 COWORKERS.md、.coworkers/ 下的任务记录、状态与 runs 产物、历史 local_tests 以及所有实验证据；如需删除这些内容必须另行获得明确批准。绝不停止运行中的作业或删除证据。
 完成后请校验并报告已移除、已保留和遗留的条目。
 全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
 
 ## 验证与兼容性
 
-在 blueberry 源码仓库中运行全套离线隔离测试（含模板字数预算、并发锁测试、Git worktree 测试和 Tier B 行为评估器自测）：
+在 blueberry 源码仓库中运行全套离线隔离测试（含模板字数预算、并发锁测试、Git worktree 测试、布局迁移测试和 Tier B 行为评估器自测）：
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v

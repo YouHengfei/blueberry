@@ -66,7 +66,7 @@ and configured packages. Check all of them for duplicate names. Keep
 selection and startup prompt descriptions while keeping `/skill:<name>` available. In a
 dual Pi + Antigravity workspace, Antigravity's `.agents/skills/task/` maps to
 `/skill:task` in Pi (zero startup overhead) and does not collide with `/task` from
-`.pi/prompts/task.md`. `/skill:local-tests-cleaner task example_task` scopes a cleanup,
+`.pi/prompts/task.md`. `/skill:task-cleaner task example_task` scopes a cleanup,
 while project-wide cleanup must be requested explicitly. Installing a skill never invokes it.
 
 While `AGENTS.md` loads without trust, `.agents/skills/` and `.pi/` resources load only

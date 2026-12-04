@@ -4,7 +4,7 @@ Task ID: `<task_id>` · Outcome: in progress / solved / partial / rejected / can
 
 ## At a glance
 
-Problem, change, outcome and proof in 2–4 concise sentences.
+Problem, change, outcome and proof in 2–4 concise sentences (human landing summary; update as stages land).
 
 ## Problem and scope
 
@@ -16,10 +16,10 @@ Problem, change, outcome and proof in 2–4 concise sentences.
 
 ## Stages and revisions
 
-| Stage | Plan / findings | Tested code revision | Outcome |
+| Stage | Plan / findings (`stages/NN_*.md`) | Tested code revision | Outcome |
 |---|---|---|---|
 
-Keep local checkpoint refs reachable; a moving branch name is not provenance.
+Update progressively on stage acceptance; keep local checkpoint refs reachable.
 
 ## Validation
 
@@ -34,14 +34,14 @@ Prerequisites, immutable code/config inputs, commands and expected output (no se
 
 ## Evidence manifest
 
-| Artifact / real workspace | Retained or removed | Provenance / checksum | Purpose |
+| Deliverable / artifact path | Retained or removed | Provenance / checksum | Purpose |
 |---|---|---|---|
 
-Mark deleted raw outputs as removed with verification limits; avoid live dangling links.
+Record verbatim paths cited to the user (e.g. `.coworkers/tasks/<task_id>/runs/<run_id>/...`); mark removed raw outputs clearly.
 
 ## Limitations and follow-up
 
-Open risks, constraints and approved doc promotions (do not dump raw transcripts).
+Open risks, constraints and approved doc/shared-script promotions.
 
 ## Closure
 

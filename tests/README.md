@@ -98,5 +98,6 @@ cases, recording failures rather than requiring one lucky run. Do not automatica
 spend API credits, grant project trust, run cleanup or publish session traces.
 
 Store the experiment's readable report in its own `.coworkers/tasks/<task_id>/README.md`
+and raw captures under `.coworkers/tasks/<task_id>/runs/`.
 and transient captures under its namespaced scratch. Record unmeasured cells explicitly.
 Only migrate a live installation after validation and an agreed paused-writer window.

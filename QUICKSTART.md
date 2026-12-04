@@ -14,10 +14,10 @@ loading **only the task you select**:
 
 | Concept | What it is | Where it lives |
 |---|---|---|
-| **Task** | One concrete goal with live state, decisions, handoffs, and a final archive. | `.coworkers/state/tasks/<id>.md` (live board)<br>`.coworkers/tasks/<id>/README.md` (durable archive) |
-| **Stage** | Optional detailed plan/findings file for large multi-step tasks. Skip it for small or `solo` tasks. | `.coworkers/tasks/<id>/stages/NN_*.md` |
-| **Cowork (default) vs Solo** | **Cowork:** `Planner` + `Executor` (+ optional `Reviewer`) across sessions/models.<br>**Solo (opt-in):** one session owns a task end-to-end on its own traceable board. | Recorded as `Mode: cowork` or `Mode: solo` in the task board |
-| **Claims** | Exclusive, all-or-nothing locks on shared GPUs, TCP ports, or scratch dirs across concurrent sessions. | `.coworkers/state/shared.md` (managed by `coord.py`) |
+| **Task** | One co-located folder holding the human summary, live state, stages, and run outputs. | `.coworkers/tasks/<id>/README.md` (durable overview & deliverables)<br>`.coworkers/tasks/<id>/state.md` (live board) |
+| **Stage** | Optional detailed plan, review & deliverables file for multi-step tasks. Skip it for small or `solo` tasks. | `.coworkers/tasks/<id>/stages/NN_*.md` |
+| **Cowork (default) vs Solo** | **Cowork:** `Planner` + `Executor` (+ optional `Reviewer`) across sessions/models.<br>**Solo (opt-in):** one session owns a task end-to-end on its own traceable board. | Recorded as `Mode: cowork` or `Mode: solo` in `state.md` |
+| **Shared & Claims** | Exclusive, all-or-nothing locks on GPUs/ports/scratch plus reusable eval scripts and golden baselines. | `.coworkers/shared/README.md` (`coord.py` claims) + `shared/{scripts,baselines}/` |
 
 ---
 
@@ -95,9 +95,10 @@ the acceptance test, and hands off via `coord.py handoff --print-prompt`.
 /task startup_latency executor
 ```
 
-*(In Codex CLI, invoke `$task`.)* Executor reads **only** `startup_latency.md`, claims
-GPU/ports atomically via `coord.py claim`, runs benchmarks/tests, releases claims when
-jobs exit, and hands evidence back (`State: review`).
+*(In Codex CLI, invoke `$task`.)* Executor reads **only** `tasks/startup_latency/state.md`
+(and the active stage if linked), claims GPU/ports atomically via `coord.py claim`, runs
+benchmarks/tests under `tasks/startup_latency/runs/`, releases claims when jobs exit, and
+hands evidence back (`State: review`).
 
 **Step 3 — Terminal A (Planner):**
 Ask Planner to review the Executor's diff and evidence, accept (or request revisions),
@@ -150,12 +151,12 @@ without polluting a clean, converging task?
    about board growth (losslessly archives older handoffs to `history.md`), and schedule
    periodic consolidation/refactor stages (or `close-task` + `/fork-task` every 3–5
    stages) to keep shared entrypoints and test suites lean.
-2. **Clean scratch (explicit only):** When ready to reclaim disk space, invoke:
+2. **Clean runs (explicit only):** When ready to reclaim disk space, invoke:
    ```text
-   /local-tests-cleaner task startup_latency
+   /task-cleaner task startup_latency
    ```
-   Low-risk superseded/failed runs are cleaned while protected baselines in `shared.md`
-   and durable `.coworkers/tasks/<id>/README.md` archives are always preserved.
+   Low-risk superseded/failed `runs/` folders are cleaned while protected items in
+   `shared/` and durable `.coworkers/tasks/<id>/README.md` archives are always preserved.
 
 ---
 
@@ -165,7 +166,7 @@ without polluting a clean, converging task?
 |---|---|---|---|---|
 | Bind task & role/solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
 | Fork task cleanly | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
-| Clean scratch & compact board | `/skill:local-tests-cleaner` | `/local-tests-cleaner` | `$local-tests-cleaner` | `/local-tests-cleaner` |
+| Clean runs & compact board | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | Cross-task status dashboard (with advisory `[STALE?]` hints) | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
 | Archive excess handoffs losslessly | `python3 .coworkers/tools/coord.py compact-task --task <id>` | same | same | same |
 
@@ -176,7 +177,7 @@ without polluting a clean, converging task?
 | Don't | Do instead |
 |---|---|
 | Leave the task ambiguous and let the agent guess the most recently edited board. | Name the task explicitly or run `/task` to pick from active tasks (or choose discussion-only). |
-| Hand-edit claim rows in `shared.md` or delete `.coworkers/state/locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release` (pass `--pid` / `--ttl` so `coord.py status` flags dead/aged claims as `[STALE?]`); lock files are persistent by design. |
+| Hand-edit claim rows in `shared/README.md` or delete `.coworkers/.locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release` (pass `--pid` / `--ttl` so `coord.py status` flags dead/aged claims as `[STALE?]`); lock files are persistent by design. |
 | Create a linked Git worktree for every task by default. | Stay in the current checkout for single-goal work; use a linked worktree only when parallel edits collide (note: editable `.venv` installs are not isolated across worktrees). |
 | Cram two unrelated goals or two Planners onto one task board. | Keep one Planner per task and use `/fork-task` (or a second task) for parallel planning or detours. |
 | Expect `git pull` in your `blueberry` clone to update adopting projects. | Run the explicit [Update prompt](README.md#update-an-installation) so local customizations and live boards are preserved safely. |

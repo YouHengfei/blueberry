@@ -19,7 +19,7 @@ python3 run_tier_a.py --pi /path/to/pi --scenario task_isolation_alpha --out /tm
 ```
 
 Each run creates disposable fixture workspaces (installing `AGENTS.md` and
-`.agents/skills/local-tests-cleaner` for the blueberry configuration, bounded by `.git`
+`.agents/skills/task-cleaner` for the blueberry configuration, bounded by `.git`
 and trusted for that invocation only via `--approve`) and disposable agent directories
 (`PI_CODING_AGENT_DIR`); user-level configuration (`~/.pi/agent`) is never touched. The
 mock provider is loopback-only and the runner sets `NO_PROXY=127.0.0.1,localhost` so an

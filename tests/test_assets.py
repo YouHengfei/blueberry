@@ -34,14 +34,15 @@ class AssetTests(unittest.TestCase):
             "system-prompts/project.md": 110,
             "WORKFLOW.md": 550,
             "tools/README.md": 400,
-            "skills/local-tests-cleaner/SKILL.md": 430,
+            "skills/task-cleaner/SKILL.md": 430,
             "skills/fork-task/SKILL.md": 320,
             "templates/COWORKERS.template.md": 230,
             "templates/TASK.template.md": 240,
             "templates/SHARED.template.md": 170,
+            "templates/TASKS_INDEX.template.md": 170,
             "templates/STAGE.template.md": 150,
             "templates/TASK_README.template.md": 220,
-            "templates/local_tests-policy.md": 220,
+            "templates/runs-policy.md": 220,
         }
         for relative, limit in budgets.items():
             words = len((GENERAL / relative).read_text().split())
@@ -99,8 +100,10 @@ class AssetTests(unittest.TestCase):
         self.assertNotIn("No ownership of a project's", readme)
         self.assertIn("assets/blueberry_v1.jpeg", readme)
         self.assertTrue((ROOT / "assets/blueberry_v1.jpeg").is_file())
-        for section in ("Features", "Design philosophy", "Update an installation", "Uninstall"):
+        for section in ("Features", "Design philosophy", "Low-cost context footprint & selective isolation",
+                        "Update an installation", "Uninstall"):
             self.assertIn(f"## {section}", readme)
+        self.assertIn("experiments/context-footprint/README.md", readme)
         self.assertEqual(readme.count("is missing or ambiguous"), 3, "setup/update/uninstall prompts must ask first")
 
     def test_explicit_skill_metadata_and_new_cleanup_policy(self):
@@ -110,17 +113,17 @@ class AssetTests(unittest.TestCase):
             metadata = text.split("---", 2)[1]
             self.assertIn(f"name: {path.parent.name}\n", metadata)
             self.assertIn("disable-model-invocation: true", metadata)
-        cleaner = (GENERAL / "skills/local-tests-cleaner/SKILL.md").read_text()
-        for required in ("Usage: /local-tests-cleaner", "Default to this session's confirmed task", "Bottom is latest",
+        cleaner = (GENERAL / "skills/task-cleaner/SKILL.md").read_text()
+        for required in ("Usage: /task-cleaner", "Default to this session's confirmed task", "Bottom is latest",
                          "Registries are never FIFO", "15 handoffs / 20 decisions",
                          "from the top", "legacy", "AFTER acquiring", "closed-task",
-                         "Never delete `.coworkers/tasks/`", ">10 GB",
+                         "Never delete `state.md`", ">10 GB",
                          "auto-delete", "limits never trigger deletion"):
             self.assertIn(required, cleaner)
         self.assertNotIn("Sort newest first", cleaner)
         fork_skill = (GENERAL / "skills/fork-task/SKILL.md").read_text()
         for required in ("Usage: /fork-task", "coord.py fork-task",
-                         "origin stays untouched", "Never modify `<source_task>.md`"):
+                         "origin stays untouched", "Never modify `<source_task>/state.md`"):
             self.assertIn(required, fork_skill)
 
     def test_pi_prompt_has_arguments_without_executable_extension(self):
@@ -161,7 +164,7 @@ class AssetTests(unittest.TestCase):
                          "project_doc_max_bytes", "$task", "Never blanket-ignore `.agents/`"):
             self.assertIn(required, codex)
         for yaml_path in (
-            GENERAL / "skills/local-tests-cleaner/agents/openai.yaml",
+            GENERAL / "skills/task-cleaner/agents/openai.yaml",
             GENERAL / "skills/fork-task/agents/openai.yaml",
             ROOT / "toolkit/specific/agent-specific/antigravity/skills/task/agents/openai.yaml",
         ):
@@ -213,6 +216,7 @@ class AssetTests(unittest.TestCase):
             "assets/blueberry_v1.jpeg",
             "## 核心特性",
             "## 设计理念",
+            "## 低成本上下文开销与按需隔离实验结果",
         ):
             self.assertIn(required, zh)
         self.assertEqual(zh.count("缺失或不明确"), 3, "Chinese README prompts must preserve ask-first guards")
@@ -261,7 +265,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
             "Mode: solo", "Recommended model pairing", "fresh session",
-            "/task ", "/fork-task", "/local-tests-cleaner",
+            "/task ", "/fork-task", "/task-cleaner",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_en)
@@ -270,7 +274,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
             "Mode: solo", "推荐模型分档搭配", "新开一个会话",
-            "/task ", "/fork-task", "/local-tests-cleaner",
+            "/task ", "/fork-task", "/task-cleaner",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_zh)
@@ -306,13 +310,14 @@ class AssetTests(unittest.TestCase):
             store = coord.Store(root)
             for template, destination in (("COWORKERS", "COWORKERS.md"),
                                            ("SHARED", coord.SHARED),
-                                           ("TASK", ".coworkers/state/tasks/example_task.md")):
+                                           ("TASKS_INDEX", coord.TASKS_INDEX),
+                                           ("TASK", ".coworkers/tasks/example_task/state.md")):
                 content = (GENERAL / f"templates/{template}.template.md").read_text()
                 store.update(destination, "missing", content.replace("<task_id>", "example_task"))
             shutil.copytree(GENERAL / "tools", root / ".coworkers/tools")
             shutil.copyfile(GENERAL / "WORKFLOW.md", root / ".coworkers/WORKFLOW.md")
             record = root / ".coworkers/tasks/example_task/README.md"
-            record.parent.mkdir(parents=True)
+            record.parent.mkdir(parents=True, exist_ok=True)
             record.write_text((GENERAL / "templates/TASK_README.template.md").read_text())
             before = record.read_bytes()
             helper = root / ".coworkers/tools/coord.py"
@@ -334,16 +339,20 @@ class AssetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="blueberry-isolation-") as directory:
             root = Path(directory).resolve()
             store = coord.Store(root)
-            a = ".coworkers/state/tasks/task_a.md"
+            a = ".coworkers/tasks/task_a/state.md"
             store.update(a, "missing", "# A\nA_DETAIL_ONLY\n")
-            # Any accidental eager read of B as UTF-8 would fail.
-            (root / ".coworkers/state/tasks/task_b.md").write_bytes(b"\xffB_DETAIL_ONLY")
-            records = root / ".coworkers/tasks/task_b"
-            records.mkdir(parents=True)
-            (records / "README.md").write_text("B_RECORD_ONLY")
+            # Any accidental eager read of B or A's runs/README as UTF-8 would fail.
+            b_dir = root / ".coworkers/tasks/task_b"
+            b_dir.mkdir(parents=True)
+            (b_dir / "state.md").write_bytes(b"\xffB_DETAIL_ONLY")
+            (b_dir / "README.md").write_text("B_RECORD_ONLY")
+            a_runs = root / ".coworkers/tasks/task_a/runs/run_01"
+            a_runs.mkdir(parents=True)
+            (a_runs / "raw.bin").write_bytes(b"\xffRAW_RUN_ONLY")
             snapshot = store.snapshot(a)
             self.assertEqual(snapshot["content"], "# A\nA_DETAIL_ONLY\n")
             self.assertNotIn("B_", json.dumps(snapshot))
+            self.assertNotIn("RAW_", json.dumps(snapshot))
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("git"), "POSIX and Git integration")
@@ -381,7 +390,7 @@ class GitWorkspaceTests(unittest.TestCase):
     def test_selective_exclusion_in_regular_and_linked_worktrees(self):
         gitignore_block = (
             "\n# blueberry:ignore:start\n"
-            "/.coworkers/\n/COWORKERS.md\n/local_tests/\n"
+            "/.coworkers/\n/COWORKERS.md\n"
             "# blueberry:ignore:end\n"
         )
         (self.repo / ".gitignore").write_text((self.repo / ".gitignore").read_text() + gitignore_block)
@@ -391,10 +400,10 @@ class GitWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.exclude(self.repo).resolve(), self.exclude(self.worktree).resolve())
         self.assertTrue((self.worktree / ".git").is_file())
         for workspace in (self.repo, self.worktree):
-            for relative in ("COWORKERS.md", ".coworkers/state/tasks/example.md", ".coworkers/state/shared.md",
-                             ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md",
+            for relative in ("COWORKERS.md", ".coworkers/tasks/example/state.md", ".coworkers/shared/README.md",
+                             ".coworkers/tasks/README.md", ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md",
                              ".coworkers/tasks/example/README.md", ".coworkers/tasks/example/stages/01_reproduce.md",
-                             "local_tests/example/run/log"):
+                             ".coworkers/tasks/example/runs/run_01/log", ".coworkers/shared/scripts/grader/run.py"):
                 path = workspace / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("fixture")
@@ -409,7 +418,7 @@ class GitWorkspaceTests(unittest.TestCase):
         store = coord.Store(self.repo)
         store.update(coord.SHARED, "missing", (GENERAL / "templates/SHARED.template.md").read_text())
         for task in ("task_a", "task_b"):
-            store.update(f".coworkers/state/tasks/{task}.md", "missing", f"# {task}\n")
+            store.update(f".coworkers/tasks/{task}/state.md", "missing", f"# {task}\n")
         first = subprocess.run([sys.executable, str(HELPER), "--root", str(self.repo), "claim",
                                 "--task", "task_a", "--session", "a", "--resource", "host/shared/port/tcp/8000"],
                                cwd=self.repo, capture_output=True, text=True, timeout=10)
@@ -418,7 +427,7 @@ class GitWorkspaceTests(unittest.TestCase):
                                 cwd=self.worktree, capture_output=True, text=True, timeout=10)
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual(second.returncode, 3, second.stderr)
-        self.assertFalse((self.worktree / ".coworkers/state/shared.md").exists())
+        self.assertFalse((self.worktree / ".coworkers/shared/README.md").exists())
 
     def test_ignored_state_is_not_untracked_automatically(self):
         board = self.repo / "COWORKERS.md"
@@ -438,12 +447,12 @@ class GitWorkspaceTests(unittest.TestCase):
         team_rule.write_text("---\ntrigger: always_on\n---\n# Team style\n")
         self.git(self.repo, "add", ".agents/rules/project-style.md")
         self.git(self.repo, "commit", "-qm", "fixture team rule")
-        patterns = ("/COWORKERS.md", "/.coworkers/", "/local_tests/",
-                    "/.agents/skills/local-tests-cleaner/", "/.agents/skills/fork-task/",
+        patterns = ("/COWORKERS.md", "/.coworkers/",
+                    "/.agents/skills/task-cleaner/", "/.agents/skills/fork-task/",
                     "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)
         exclude.write_text(exclude.read_text() + "\n" + "\n".join(patterns) + "\n")
-        for relative in (".agents/skills/local-tests-cleaner/SKILL.md",
+        for relative in (".agents/skills/task-cleaner/SKILL.md",
                          ".agents/skills/fork-task/SKILL.md",
                          ".agents/skills/task/SKILL.md", ".pi/prompts/task.md"):
             path = self.repo / relative

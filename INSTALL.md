@@ -80,7 +80,7 @@ automatically resolves the canonical main repo root via `--git-common-dir`, **bu
 git-excluded files in the main checkout do not appear inside a newly created `task/<id>`
 worktree**. When launching an agent directly inside a linked worktree:
 
-1. **Never create a second `.coworkers/state/` copy** in the worktree; run
+1. **Never create a second `.coworkers/shared/` or task board copy** in the worktree; run
    `<main-repo>/.coworkers/tools/coord.py` (or copy `.coworkers/tools/` locally—its
    auto-root still targets `<main-repo>`).
 2. **Copy only the local router/skills needed for that worktree's harness** (regular local
@@ -102,9 +102,9 @@ matching [adapter notes](toolkit/specific/agent-specific/README.md). Inspect exi
 `COWORKERS.md`, `.coworkers/`, Git tracking/ignore status and global skill/rule paths
 for collisions.
 
-If a legacy single-board workflow or active writer would be affected, **stop** and
-propose [legacy board migration](#legacy-board-migration) first. Never pair a task-scoped
-cleaner or router with an unmigrated live board.
+If a legacy single-board or v2 `.coworkers/state/` workflow or active writer would be
+affected, **stop** and propose [legacy board migration](#legacy-board-migration) first.
+Never pair `/task-cleaner` or the v3 router with an unmigrated live board.
 
 ### 2. Select and explain
 
@@ -112,12 +112,13 @@ Using [toolkit/README.md](toolkit/README.md) and the selected adapter(s), list e
 to create, merge or preserve:
 
 - Generic workflow assets: `COWORKERS.md`, `.coworkers/WORKFLOW.md`,
-  `.coworkers/state/shared.md` and `.coworkers/tools/{coord.py,README.md}`.
+  `.coworkers/shared/README.md`, `.coworkers/tasks/README.md`, and
+  `.coworkers/tools/{coord.py,README.md}`.
 - Router destination: `AGENTS.md` by default. If `AGENTS.md` is already Git-tracked,
   **ask the user explicitly** before modifying it (since `info/exclude` cannot hide edits
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
   harness's untracked zero-tracked-diff fallback.
-- Selected explicit skills (`local-tests-cleaner`, `fork-task`) in
+- Selected explicit skills (`task-cleaner`, `fork-task`) in
   `.agents/skills/<name>/` (or `.claude/skills/<name>/` for Claude Code) and, if wanted,
   the harness's optional `/task` helper.
 - Canonical coordination root on a local POSIX filesystem across participating worktrees
@@ -132,24 +133,24 @@ to create, merge or preserve:
   or update only the `<!-- blueberry:router:start -->` ... `<!-- blueberry:router:end -->`
   block (ask before reordering or removing anything). If using `.agents/rules/blueberry.md`
   as an approved Antigravity fallback, prepend required `trigger: always_on` YAML frontmatter.
-- Copy absent approved templates (`COWORKERS.md`, `.coworkers/state/shared.md`),
-  [WORKFLOW.md](toolkit/general/WORKFLOW.md) and `.coworkers/tools/`. Populate only
-  verified root, doc, check and namespace pointers; never invent owners, claims or tasks.
-  Record setup provenance in `COWORKERS.md`: source checkout/revision, installed
-  harness(es), and exact installed asset paths.
-- Create `.coworkers/state/tasks/<task_id>.md` and `.coworkers/tasks/<task_id>/README.md`
-  only when the user explicitly authorizes starting a specific task; use `coord.py` for
+- Copy absent approved templates (`COWORKERS.md`, `.coworkers/shared/README.md`,
+  `.coworkers/tasks/README.md`), [WORKFLOW.md](toolkit/general/WORKFLOW.md) and
+  `.coworkers/tools/`. Populate only verified root, doc, check and namespace pointers;
+  never invent owners, claims or tasks. Record setup provenance in `COWORKERS.md`: source
+  checkout/revision, installed harness(es), and exact installed asset paths.
+- Create `.coworkers/tasks/<task_id>/{state.md,README.md}` only when the user explicitly
+  authorizes starting a specific task (`coord.py init-task`); use `coord.py` for
   subsequent coordination writes.
 - Configure Git ignore rules for local-only coordination and harness assets:
-  - **Project `.gitignore` (whole `/.coworkers/` + local scratch):** preserve existing
+  - **Project `.gitignore` (whole `/.coworkers/` + `COWORKERS.md`):** preserve existing
     lines and add missing rules inside a `# blueberry:ignore:start` ...
-    `# blueberry:ignore:end` block: `/.coworkers/`, `/COWORKERS.md`, and `/local_tests/`
-    (when adopted). Ignore the entire `/.coworkers/` directory—do not list individual
-    `.coworkers/` subdirectories (and remove any redundant `/.coworkers/state/`,
-    `/.coworkers/tools/`, or `/.coworkers/WORKFLOW.md` rules from blueberry's ignore or
-    exclude block). If `.gitignore` is already Git-tracked, **ask the user explicitly**
-    before modifying it—offering `.git/info/exclude` (still using whole `/.coworkers/`)
-    as the fallback when zero tracked diff is preferred.
+    `# blueberry:ignore:end` block: `/.coworkers/` and `/COWORKERS.md` (because per-task
+    `runs/` and `shared/` harnesses live inside `/.coworkers/`, no separate `/local_tests/`
+    rule is needed unless preserving legacy outputs). Ignore the entire `/.coworkers/`
+    directory—do not list individual `.coworkers/` subdirectories. If `.gitignore` is
+    already Git-tracked, **ask the user explicitly** before modifying it—offering
+    `.git/info/exclude` (still using whole `/.coworkers/`) as the fallback when zero
+    tracked diff is preferred.
   - **Local harness exclusions (`info/exclude`):** resolve
     `git -C <target-repository> rev-parse --path-format=absolute --git-path info/exclude`
     (resolving any relative fallback against `<target-repository>`, never against
@@ -157,13 +158,13 @@ to create, merge or preserve:
     symlink on the exclude file or parent before creating). Preserve existing lines and
     append missing rules inside a `# blueberry:exclude:start` ... `# blueberry:exclude:end`
     block for untracked local-only harness assets: `/AGENTS.md` (only when newly created
-    for local-only use), `/.agents/skills/local-tests-cleaner/`,
+    for local-only use), `/.agents/skills/task-cleaner/`,
     `/.agents/skills/fork-task/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
-    `/.claude/skills/local-tests-cleaner/`, `/.claude/skills/fork-task/`,
+    `/.claude/skills/task-cleaner/`, `/.claude/skills/fork-task/`,
     `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
-    `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/`,
-    `/COWORKERS.md`, `/local_tests/` here if the user chose the zero-tracked-diff fallback
-    instead of `.gitignore`.
+    `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/` and
+    `/COWORKERS.md` here if the user chose the zero-tracked-diff fallback instead of
+    `.gitignore`.
   - **Never blanket-ignore `.agents/`, `.pi/` or `.claude/`:** harness directories may
     hold tracked team configs. Report broader existing ignore rules or tracked
     coordination files as conflicts; never run `git rm`. Without Git, report that
@@ -175,10 +176,10 @@ to create, merge or preserve:
   matching lowercase-hyphen skill names/frontmatter, and absence of duplicate routers or
   duplicate skill names across `.agents/`, `.pi/` and global directories.
 - Run `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> snapshot COWORKERS.md`
-  and `snapshot .coworkers/state/shared.md` to verify real-directory ancestry and valid
+  and `snapshot .coworkers/shared/README.md` to verify real-directory ancestry and valid
   claims-table formatting.
-- Run `git check-ignore -v` to confirm `/.coworkers/` (including `.coworkers/tasks/`),
-  `COWORKERS.md`, `local_tests/` and local harness copies are ignored while pre-existing
+- Run `git check-ignore -v` to confirm `/.coworkers/` (including `.coworkers/tasks/` and
+  `runs/`), `COWORKERS.md`, and local harness copies are ignored while pre-existing
   tracked `.agents/`, `.claude/`, or project files remain unignored. Confirm any edit to
   tracked `.gitignore` or `AGENTS.md` matches the approved marked block only.
 - Review `git status` and diffs: no unrelated edits, global settings changes, job actions,
@@ -190,16 +191,16 @@ to create, merge or preserve:
   short, skimmable quick-start card (~15 lines, zero ongoing prompt cost, following the
   [Response language](#core-contract) rule—e.g. Simplified Chinese when prompted in
   Chinese) covering:
-  - **Core concepts:** `Task` (one goal → `.coworkers/state/tasks/<id>.md` board +
-    `.coworkers/tasks/<id>/README.md` archive); `Stage` (optional milestone plan for large
-    tasks—skip for small/solo work); `Cowork` (default: `Planner` + `Executor` + optional
-    `Reviewer`) vs `Solo` (opt-in single-session ownership, still tracked on its board);
-    `Claims` (`coord.py` exclusive locks on shared GPUs/ports/scratch).
+  - **Core concepts:** `Task` (one folder `.coworkers/tasks/<id>/` co-locating `state.md`
+    live board, `README.md` overview/deliverables, optional `stages/`, and `runs/`
+    scratch); `Cowork` (default: `Planner` + `Executor` + optional `Reviewer`) vs `Solo`
+    (opt-in single-session ownership); `Shared` (`.coworkers/shared/` for `coord.py`
+    exclusive claims plus reusable `scripts/` and `baselines/`).
   - **Starter actions:** inspect active work (`/task` or `python3 .coworkers/tools/coord.py status --format text`);
     start a `cowork` task (*"Start task `<id>` as Planner to …"*, then `/task <id> executor`
     in a second session); start a `solo` task (*"Start solo task `<id>` to …"* or
     `/task <id> solo`); branch or clean (`/fork-task` for a parallel track with origin
-    untouched; `/local-tests-cleaner` for explicit cleanup).
+    untouched; `/task-cleaner` for explicit `runs/` cleanup and board compaction).
   - **Start fresh:** advise the user to open a **new session** for actual project work
     (clean context without setup noise, and guarantees the newly installed router/skills
     are loaded cleanly).
@@ -211,25 +212,28 @@ Installed copies change only through this explicit comparison and merge flow:
 
 1. **Inspect provenance and layout:** resolve `<blueberry-checkout>` and
    `<target-repository>`, read `COWORKERS.md` setup provenance and inspect installed
-   generic and harness paths (including legacy Pi `.pi/APPEND_SYSTEM.md` and `.pi/skills/`).
-   If no installation exists or a legacy live board requires migration first, stop and ask.
-   Never deploy an updated cleaner or router onto an unmigrated single-board layout.
+   generic and harness paths (including legacy Pi `.pi/APPEND_SYSTEM.md`, `.pi/skills/`,
+   v2 `.coworkers/state/`, and superseded `local-tests-cleaner` skill directories). If no
+   installation exists or a legacy/v2 live board requires migration first, stop and ask.
+   Never deploy `/task-cleaner` or the v3 router onto an unmigrated board layout.
 2. **Compare and classify:** diff each installed blueberry asset against source:
    - *Identical:* keep unchanged.
    - *Clean source update (unmodified local copy or marked router block):* propose update.
-   - *Local modifications or legacy Pi path migration:* propose an additive merge (or move
-     from `.pi/APPEND_SYSTEM.md` + `.pi/skills/` to `AGENTS.md` + `.agents/skills/`,
-     removing superseded blueberry copies only after approval so nothing loads twice).
-3. **Apply and record:** preserve `COWORKERS.md` index entries, `.coworkers/state/`
-   boards/claims, `.coworkers/tasks/` records and unrelated harness files; update
+   - *Local modifications, legacy Pi path migration, or `local-tests-cleaner` → `task-cleaner`
+     rename:* propose an additive merge (removing superseded `.pi/` or `local-tests-cleaner`
+     copies only after approval so nothing loads twice).
+3. **Apply and record:** if upgrading from v2 during an approved paused-writer window,
+   copy updated `.coworkers/tools/coord.py`, verify `coord.py migrate-layout --dry-run`,
+   and run `coord.py migrate-layout --apply` (keep existing `local_tests/` paths in place
+   by default unless `--move-local-tests` is explicitly approved). Preserve `COWORKERS.md`
+   index entries, boards/claims, task records and unrelated harness files; update
    `Setup provenance` with the new source revision and asset list; refresh `.gitignore` /
-   `info/exclude` entries (consolidating any legacy `.coworkers/` subdir rules into
-   `/.coworkers/` after approval if `.gitignore` is tracked).
+   `info/exclude` entries.
 4. **Verify and report:** run the verification checks from [Step 4](#4-verify-and-report)
    and report applied, skipped and conflicting items with required reload commands (and
    advise starting a fresh session if the router or skills changed). Skip repeating the
    full first-time quick-start card; briefly note only newly added commands or skills
-   (for example `/fork-task` or `solo` mode).
+   (for example `/task-cleaner`, `/fork-task`, `solo` mode, or `migrate-layout`).
 
 ## Uninstall procedure
 
@@ -239,36 +243,42 @@ to the project:
 1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block,
    `# blueberry:ignore:start` ... `# blueberry:ignore:end` rules in `.gitignore`, and
    `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules in `info/exclude` from
-   provenance and adapter locations (`.agents/skills/{local-tests-cleaner,fork-task,task}`,
-   `.claude/skills/{local-tests-cleaner,fork-task,task}`, `.pi/prompts/task.md`,
+   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,task}`,
+   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow
    copies; strip only the marked blueberry block from `AGENTS.md` (deleting `AGENTS.md`
    only if it is untracked and becomes empty). In `.gitignore` / `info/exclude`, remove
    blueberry-added lines for deleted assets while keeping ignore entries for still-present
-   preserved untracked paths (`/.coworkers/`, `/COWORKERS.md`, `/local_tests/`, or a
+   preserved untracked paths (`/.coworkers/`, `/COWORKERS.md`, legacy `/local_tests/`, or a
    retained local-only `/AGENTS.md`) so preserved state and `.lock` files do not surface
    as untracked noise unless the user asks to expose or delete them. Leave unrelated
    `.agents/`, `.pi/` and `.claude/` files untouched.
-3. **Preserve project history by default:** keep `COWORKERS.md`, `.coworkers/state/`,
-   `.coworkers/tasks/`, `local_tests/` and all evidence unless the user separately and
-   explicitly approves deleting specific coordination/scratch paths. Never stop running
-   jobs or release active claims silently.
+3. **Preserve project history by default:** keep `COWORKERS.md`, `.coworkers/shared/`,
+   `.coworkers/tasks/` (including `state.md`, `README.md`, `stages/`, and `runs/`), legacy
+   `local_tests/` and all evidence unless the user separately and explicitly approves
+   deleting specific coordination/scratch paths. Never stop running jobs or release active
+   claims silently.
 4. **Verify and report:** check `git status` and diffs, confirm preserved boards/records
    and any approved `.gitignore` state are intact, and report removed, preserved and
    leftover items plus harness reload steps.
 
 ## Legacy board migration
 
-Migrating an older single-board installation into task-scoped `.coworkers/` boards is a
-separate, human-approved operation—never a side effect of setup or update:
+Migrating an older single-board or v2 `.coworkers/state/` installation into task-centric
+v3 `.coworkers/tasks/<id>/` workspaces is a separate, human-approved operation—never a
+silent side effect:
 
-1. Agree a paused-writer window (confirm no active producer/cleaner uses changing paths);
-   if work cannot pause, defer migration and keep existing installed assets untouched.
-2. Save a recovery backup outside disposable scratch; split shared protections/claims and
-   task state without losing attribution, binding constraints, timestamps or evidence paths.
-3. Convert newest-first history into bottom-latest order once (preserving same-time order
-   and date-only uncertainty; never fabricate timestamps or move raw artifacts).
-4. Publish canonical pointers/namespaces, merge updated prompts and skills together,
-   verify links and `info/exclude`, and reload/rebind every session before resuming writers.
+1. Agree a paused-writer window (confirm zero active claims and no running producer/cleaner
+   touching changing paths); if work cannot pause, defer migration and keep existing
+   installed assets untouched.
+2. For v2 → v3 upgrades, inspect `python3 .coworkers/tools/coord.py migrate-layout --dry-run`
+   first, then apply `coord.py migrate-layout --apply` after approval (preserve existing
+   `local_tests/` paths unless `--move-local-tests` is explicitly requested). For older
+   single-board layouts, save a backup outside scratch and split shared claims and task
+   state without losing attribution, constraints, timestamps or evidence paths.
+3. Convert any legacy newest-first history into bottom-latest order once (never fabricate
+   timestamps).
+4. Merge updated prompts and `/task-cleaner` together, verify links and `info/exclude`,
+   and reload/rebind participating sessions before resuming writers.

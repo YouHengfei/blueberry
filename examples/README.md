@@ -12,9 +12,9 @@ an adopting infrastructure repository when **two tasks** (`startup_latency` and
 | Example file | Real path in an adopting project | What it demonstrates |
 |---|---|---|
 | [COWORKERS.example.md](COWORKERS.example.md) | `COWORKERS.md` | Small project index with 2 active tasks, pointers, and setup provenance |
-| [shared.example.md](shared.example.md) | `.coworkers/state/shared.md` | Canonical resource namespaces, live `coord.py` claims for GPU 0 vs GPU 1, and protected baselines |
-| [task_startup_latency.example.md](task_startup_latency.example.md) | `.coworkers/state/tasks/startup_latency.md` | Full task board with Planner-owned acceptance check, bottom-latest decisions, and multi-agent handoff log |
-| [task_readme_startup_latency.example.md](task_readme_startup_latency.example.md) | `.coworkers/tasks/startup_latency/README.md` | Durable task archive written for closure (problem, cause, validation table, evidence manifest, disposition) |
+| [shared.example.md](shared.example.md) | `.coworkers/shared/README.md` | Canonical resource namespaces, live `coord.py` claims for GPU 0 vs GPU 1, and shared scripts/baselines |
+| [task_startup_latency.example.md](task_startup_latency.example.md) | `.coworkers/tasks/startup_latency/state.md` | Live task board with Planner-owned acceptance check, bottom-latest decisions, and multi-agent handoff log |
+| [task_readme_startup_latency.example.md](task_readme_startup_latency.example.md) | `.coworkers/tasks/startup_latency/README.md` | Co-located durable task overview & deliverable manifest (progressive stage outcomes, validation, evidence manifest) |
 
 ---
 
@@ -35,12 +35,12 @@ Tasks:
   - kv_cache_leak [running] stage=01_reproduce | next: executor/exec-pi-2 — run 30m soak test on GPU 1
   - startup_latency [review] stage=02_verify | next: planner/agy-1 — review benchmark evidence and accept
 Claims:
-  - a1b2c3d4 startup_latency (exec-codex-1): host/gpu_node_1/device/0, host/gpu_node_1/port/tcp/8000 [PID 41822; log local_tests/startup_latency/run_002/bench.log]
+  - a1b2c3d4 startup_latency (exec-codex-1): host/gpu_node_1/device/0, host/gpu_node_1/port/tcp/8000 [PID 41822; log .coworkers/tasks/startup_latency/runs/run_002/bench.log]
   - 11223344 kv_cache_leak (exec-pi-2): host/gpu_node_1/device/1, workspace/main/scratch/kv_cache_leak [PID 42015; 30m memory soak]
 ```
 
 Notice how neither agent needs to read the other task's board: `startup_latency` reads
-only `startup_latency.md`, while `kv_cache_leak` reads only `kv_cache_leak.md`.
+only `tasks/startup_latency/state.md`, while `kv_cache_leak` reads only `tasks/kv_cache_leak/state.md`.
 
 ### 2. Planner initializes a task, implements core code, and sets acceptance checks
 After user approval, Planner creates the task atomically:
@@ -77,7 +77,7 @@ claim once the job stops, and appends its evidence handoff:
 python3 .coworkers/tools/coord.py claim \
   --task startup_latency --session exec-codex-1 \
   --resource host/gpu_node_1/device/0 --resource host/gpu_node_1/port/tcp/8000 \
-  --job "planned cold-start benchmark; log local_tests/startup_latency/run_002/bench.log"
+  --job "planned cold-start benchmark; log .coworkers/tasks/startup_latency/runs/run_002/bench.log"
 
 # After benchmark finishes and process exits, release claim and hand off to Reviewer/Planner
 python3 .coworkers/tools/coord.py release \
@@ -86,7 +86,7 @@ python3 .coworkers/tools/coord.py release \
 python3 .coworkers/tools/coord.py handoff \
   --task startup_latency --by executor/exec-codex-1 --state review \
   --next "reviewer/claude-1 — audit diff and benchmark evidence" \
-  --msg "Cold-start latency 18.4s -> 9.7s (-47%), 14/14 unit tests pass; log local_tests/startup_latency/run_002/bench.log"
+  --msg "Cold-start latency 18.4s -> 9.7s (-47%), 14/14 unit tests pass; log .coworkers/tasks/startup_latency/runs/run_002/bench.log"
 ```
 
 ### 4. Review, durable archive, closure, and explicit cleanup
@@ -102,14 +102,14 @@ python3 .coworkers/tools/coord.py handoff \
      --disposition "run_001 superseded; run_002 retained until PR merge"
    ```
 
-3. When you want scratch cleaned up, explicitly invoke `/local-tests-cleaner task startup_latency`
-   (auto-deletes low-risk superseded/failed scratch, keeps registered baselines and durable
-   `.coworkers/tasks/startup_latency/README.md`).
+3. When you want scratch cleaned up, explicitly invoke `/task-cleaner task startup_latency`
+   (auto-deletes low-risk superseded/failed `runs/` items, keeps registered `shared/`
+   scripts/baselines and durable `.coworkers/tasks/startup_latency/README.md`).
 
 > **Tip — branching a parallel planner or follow-up without polluting the origin task:**
 > Instead of running two Planners on one board, use `/fork-task` or
 > `python3 .coworkers/tools/coord.py fork-task --from startup_latency --task startup_latency_async --goal 'Prototype async prefetch' --planner planner/claude-2 --copy-decisions`.
-> The origin board (`startup_latency.md`) and its active claims remain untouched.
+> The origin board (`tasks/startup_latency/state.md`) and its active claims remain untouched.
 
 ---
 
@@ -122,12 +122,12 @@ colliding on shared entrypoints (for example `src/main.ts` or `pyproject.toml`):
    - Assign each Executor a disjoint module path (`src/audio/`, `src/ui/`) and record the
      boundary in the task board or stage plan. Keep shared glue/entrypoint wiring on the
      Planner/Coordinator to merge after module checks pass.
-2. **Bootstrap one linked worktree per Executor (never copy `.coworkers/state/`):**
+2. **Bootstrap one linked worktree per Executor (never copy `.coworkers/shared/` or task boards):**
    ```bash
    git worktree add -b task/startup_audio ../wt/startup_audio
    # Copy only local untracked harness assets needed in the worktree (auto-root targets main repo):
    mkdir -p ../wt/startup_audio/.agents/skills ../wt/startup_audio/.coworkers
-   cp -R .agents/skills/task .agents/skills/fork-task .agents/skills/local-tests-cleaner ../wt/startup_audio/.agents/skills/
+   cp -R .agents/skills/task .agents/skills/fork-task .agents/skills/task-cleaner ../wt/startup_audio/.agents/skills/
    cp -R .coworkers/tools ../wt/startup_audio/.coworkers/
    ```
    *(If your harness uses a fallback router like `.agents/rules/blueberry.md`, `.pi/APPEND_SYSTEM.md`,

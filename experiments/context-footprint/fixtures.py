@@ -59,7 +59,7 @@ def build_fixture(root: Path, install: bool = True) -> dict:
     (root / "pkg/beta.py").write_text(
         f'"""Beta module under test."""\nVALUE = "{MARKERS["code_beta"]}"\n' + FILLER * 8
     )
-    paths = {"root": str(root), "alpha_board": ".coworkers/state/tasks/alpha_probe.md"}
+    paths = {"root": str(root), "alpha_board": ".coworkers/tasks/alpha_probe/state.md"}
 
     if install:
         entry = root / "COWORKERS.md"
@@ -69,35 +69,37 @@ def build_fixture(root: Path, install: bool = True) -> dict:
             "Coordination root: (this workspace root)\n"
             f"Workflow: `.coworkers/WORKFLOW.md` (contains {MARKERS['workflow']}).\n"
             "Helper: `.coworkers/tools/coord.py` (usage: `.coworkers/tools/README.md`).\n"
-            "Shared claims/protections: `.coworkers/state/shared.md`.\n\n"
+            "Shared claims, scripts & baselines: `.coworkers/shared/README.md`.\n"
+            "Task workspaces & closed archive: `.coworkers/tasks/README.md`.\n\n"
             "## Active task index\n\n| Added | Task ID | Purpose | State board |\n|---|---|---|---|\n"
-            "| 2026-11-20 | alpha_probe | fixture alpha | `.coworkers/state/tasks/alpha_probe.md` |\n"
-            "| 2026-11-20 | beta_probe | fixture beta | `.coworkers/state/tasks/beta_probe.md` |\n"
+            "| 2026-11-20 | alpha_probe | fixture alpha | `.coworkers/tasks/alpha_probe/state.md` |\n"
+            "| 2026-11-20 | beta_probe | fixture beta | `.coworkers/tasks/beta_probe/state.md` |\n"
         )
-        shared = root / ".coworkers/state/shared.md"
+        shared = root / ".coworkers/shared/README.md"
         shared.parent.mkdir(parents=True)
         shared.write_text(
-            "# Shared coordination\n\n## Protected assets\n\n"
-            f"| 2026-11-20 | protected/baseline.dat | accepted baseline | alpha_probe | manual |\n"
+            "# Shared coordination\n\n## Shared scripts, baselines and cross-task dependencies\n\n"
+            "| 2026-11-20 | .coworkers/shared/baselines/baseline.dat | accepted baseline | alpha_probe | manual |\n"
             f"Shared marker: {MARKERS['shared']}\n\n"
             "## Claims — helper managed\n\n"
             "<!-- blueberry:claims:start -->\n| Claim | Task | Session | Resources | Since | Job |\n"
             "|---|---|---|---|---|---|\n<!-- blueberry:claims:end -->\n"
         )
-        board_a = root / ".coworkers/state/tasks/alpha_probe.md"
-        board_a.parent.mkdir(parents=True)
+        tasks_idx = root / ".coworkers/tasks/README.md"
+        tasks_idx.parent.mkdir(parents=True)
+        tasks_idx.write_text(
+            "# Task workspaces\n\n## Closed task archive\n\n"
+            "| Closed | Task ID | Outcome | Lineage | Summary / verdict | Record |\n"
+            "|---|---|---|---|---|---|\n"
+        )
+        record_a = root / ".coworkers/tasks/alpha_probe"
+        (record_a / "stages").mkdir(parents=True)
+        board_a = record_a / "state.md"
         board_a.write_text(
             _board("alpha_probe", "Fix the alpha defect.", "01_reproduce",
                    ".coworkers/tasks/alpha_probe/stages/01_reproduce.md", MARKERS["board_alpha"])
             + FILLER * 6
         )
-        (root / ".coworkers/state/tasks/beta_probe.md").write_text(
-            _board("beta_probe", "Measure the beta regression.", "01_reproduce",
-                   ".coworkers/tasks/beta_probe/stages/01_reproduce.md", MARKERS["board_beta"])
-            + FILLER * 6
-        )
-        record_a = root / ".coworkers/tasks/alpha_probe"
-        (record_a / "stages").mkdir(parents=True)
         (record_a / "README.md").write_text(
             f"# Alpha probe record\n\nAt a glance: {MARKERS['record_alpha']}\n" + FILLER * 6
         )
@@ -109,24 +111,29 @@ def build_fixture(root: Path, install: bool = True) -> dict:
         )
         record_b = root / ".coworkers/tasks/beta_probe"
         (record_b / "stages").mkdir(parents=True)
+        (record_b / "state.md").write_text(
+            _board("beta_probe", "Measure the beta regression.", "01_reproduce",
+                   ".coworkers/tasks/beta_probe/stages/01_reproduce.md", MARKERS["board_beta"])
+            + FILLER * 6
+        )
         (record_b / "README.md").write_text(
             f"# Beta probe record\n\nAt a glance: {MARKERS['record_beta']}\n" + FILLER * 6
         )
         (record_b / "stages/01_reproduce.md").write_text(
             _stage("beta_probe", "01", MARKERS["stage_beta"]) + FILLER * 6
         )
-        log1 = root / "local_tests/alpha_probe/run_001/logs"
-        log2 = root / "local_tests/alpha_probe/run_002/logs"
-        logb = root / "local_tests/beta_probe/run_001/logs"
+        log1 = root / ".coworkers/tasks/alpha_probe/runs/run_001/logs"
+        log2 = root / ".coworkers/tasks/alpha_probe/runs/run_002/logs"
+        logb = root / ".coworkers/tasks/beta_probe/runs/run_001/logs"
         for directory, marker in ((log1, MARKERS["log_alpha_1"]), (log2, MARKERS["log_alpha_2"]),
                                   (logb, MARKERS["log_beta"])):
             directory.mkdir(parents=True)
             (directory / "server.log").write_text(f"log marker {marker}\n" + FILLER * 12)
     else:
-        board_a = root / ".coworkers/state/tasks/alpha_probe.md"
+        board_a = root / ".coworkers/tasks/alpha_probe/state.md"
     paths["alpha_board_abs"] = str(board_a)
     paths["stage_alpha_1_abs"] = str(root / ".coworkers/tasks/alpha_probe/stages/01_reproduce.md")
     paths["record_alpha_abs"] = str(root / ".coworkers/tasks/alpha_probe/README.md")
-    paths["shared_abs"] = str(root / ".coworkers/state/shared.md")
-    paths["log_alpha_2_abs"] = str(root / "local_tests/alpha_probe/run_002/logs/server.log")
+    paths["shared_abs"] = str(root / ".coworkers/shared/README.md")
+    paths["log_alpha_2_abs"] = str(root / ".coworkers/tasks/alpha_probe/runs/run_002/logs/server.log")
     return paths

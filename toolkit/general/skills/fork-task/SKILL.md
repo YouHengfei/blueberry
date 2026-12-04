@@ -18,9 +18,8 @@ risky alternative, or follow-up bug) from an existing task without polluting the
    - If `new_task` (`snake_case`, ≤64 chars) or the forked `goal` is missing or ambiguous,
      propose concrete values and ask for confirmation before creating files.
 2. **Read only the source task:**
-   - Read `.coworkers/state/tasks/<source_task>.md` (and optionally its
-     `.coworkers/tasks/<source_task>/README.md` or linked stage plan if needed). Do not
-     read unrelated task boards.
+   - Read `.coworkers/tasks/<source_task>/state.md` (and on demand its `README.md` or
+     linked stage plan if needed). Do not bulk-read unrelated task boards.
 3. **Distill reusable context:**
    - Summarize only verified baseline context (tested revision, constraints, key findings)
      into a concise single-line `--context` note. Pass `--copy-decisions` when binding
@@ -32,9 +31,10 @@ risky alternative, or follow-up bug) from an existing task without polluting the
        --from <source_task> --task <new_task> --goal '<goal>' \
        --planner <role/session> --context '<distilled context>' [--copy-decisions]
      ```
-   - Never modify `<source_task>.md`, its `README.md`, or transfer its active `shared.md`
-     claims. If the forked task touches conflicting files or shared hardware/ports, claim
-     resources separately via `coord.py` (or create a linked worktree when edits collide).
+   - Never modify `<source_task>/state.md`, its `README.md`, or transfer its active
+     `.coworkers/shared/README.md` claims. If the forked task touches conflicting files or
+     shared hardware/ports, claim resources separately via `coord.py` (or create a linked
+     worktree when edits collide).
 5. **Confirm session binding:**
-   - Report the created board/record paths and ask whether this session should switch to
-     `<new_task>` or remain bound to `<source_task>`.
+   - Report the created `state.md`/`README.md` paths and ask whether this session should
+     switch to `<new_task>` or remain bound to `<source_task>`.

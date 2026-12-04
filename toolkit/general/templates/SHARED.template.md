@@ -1,17 +1,16 @@
 # Shared coordination
 
-One authoritative copy under the canonical coordination root. Refresh before claiming
-resources or cleaning; verify live occupancy separately.
+One authoritative copy under `.coworkers/shared/README.md`. Refresh before claiming
+resources, reusing shared tools/baselines, or cleaning; verify live occupancy separately.
 
 ## Resource namespaces
 
 | Stable namespace | Real host / workspace / scope | Verification runbook |
 |---|---|---|
 
-Slash-separated, case-sensitive IDs; parent/child scopes conflict (aliases are not
-matched). Examples: `host/worker_a/device/0`, `host/worker_a/port/tcp/8000`,
-`workspace/main/files/src`, `workspace/main/scratch/example_task`. Claims are exclusive
-and all-or-nothing.
+Slash-separated, case-sensitive IDs; parent/child scopes conflict (aliases not matched).
+Examples: `host/worker_a/device/0`, `host/worker_a/port/tcp/8000`, `workspace/main/files/src`,
+`workspace/main/scratch/example_task`. Claims are exclusive and all-or-nothing.
 
 ## Claims — helper managed
 
@@ -22,15 +21,15 @@ Use `coord.py` `claim`/`annotate`/`release` only; never edit rows or unlink lock
 |---|---|---|---|---|---|
 <!-- blueberry:claims:end -->
 
-## Protected assets and cross-task dependencies
+## Shared scripts, baselines and cross-task dependencies
 
-| Added | Path / workspace | Retention reason | Consumers / owner | Release condition |
+| Added | Path (`shared/scripts/` or `shared/baselines/`) | Purpose & CLI usage | Consumers / owner | Release condition |
 |---|---|---|---|---|
 
-Hold the workspace scratch-scope claim while adding/removing cross-task dependencies.
-Protect shared baselines, accepted evidence and uncertain paths. No auto-expiry or FIFO.
+Promote reusable eval scripts to `.coworkers/shared/scripts/<name>/` and golden datasets
+to `.coworkers/shared/baselines/<name>/`. Hold the workspace claim while editing
+dependencies. Protected from auto-deletion; no auto-expiry or FIFO.
 
 ## Cross-task decisions
 
-Append timestamped entries at bottom; preserve binding constraints before explicit
-oldest-excess cleanup (20 decisions).
+Append timestamped entries at bottom; preserve constraints before oldest-excess cleanup (20).

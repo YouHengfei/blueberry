@@ -10,6 +10,11 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
 
 ## Features
 
+- **Task-centric co-located workspaces:** Every task lives in one folder
+  (`.coworkers/tasks/<id>/`) containing its human overview & deliverable manifest
+  (`README.md`), live board (`state.md`), optional stage plans/reviews (`stages/`), and
+  run scripts/traces/logs (`runs/`)—while cross-task claims and reusable eval
+  harnesses/baselines live cleanly in `.coworkers/shared/`.
 - **Cowork (default) & Solo modes:** Coordinate `Planner ↔ Executor (+ Reviewer)` across
   multiple sessions/harnesses, or opt into `Solo` mode when one session owns a task
   end-to-end on its own traceable board.
@@ -18,62 +23,80 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
   executable tasks, and reviewing Executor state/evidence—with faster, lower-cost models
   (or low-thinking mode) as **Executors** for bounded slices, test loops, and benchmarks.
 - **Seamless session resume & cross-harness handoff:** Because each task persists its
-  current state, `Next` action, key decisions, tested revision, and evidence paths on
-  disk, any fresh session—even on a different model or harness—can pick up immediately
-  via `/task <id> <role|solo>` without re-explaining history.
+  current state, `Next` action, key decisions, tested revision, and verbatim deliverable
+  paths on disk, any fresh session—even on a different model or harness—can pick up
+  immediately via `/task <id> <role|solo>` without re-explaining history.
 - **Cross-harness, zero-daemon coordination (`coord.py`):** Share one plain-Markdown
   store across Pi, Antigravity, Codex CLI, and Claude Code with a stdlib Python CLI
-  (`status`, `init-task`, `handoff`, `decide`, `compact-task`, `close-task`) providing
-  atomic updates, board-size warnings, and exclusive GPU/port/workspace claims with
-  advisory `--pid`/`--ttl` stale hints.
-- **Clean task forking (`/fork-task`):** Branch verified baseline context and decisions
-  into a new parallel or exploratory task while leaving the original task board and
-  active claims untouched.
-- **Explicit lifecycle & cleanup skills (`/task`, `/local-tests-cleaner`):** Bind any
-  session to one task without loading unrelated boards, close tasks into durable
-  `README.md` archives with evidence tables, and clean scratch explicitly while
-  protecting registered baselines.
+  (`status`, `init-task`, `handoff`, `decide`, `compact-task`, `close-task`,
+  `migrate-layout`) providing atomic updates, board-size warnings, and exclusive
+  GPU/port/workspace claims with advisory `--pid`/`--ttl` stale hints.
+- **Explicit lifecycle & cleanup skills (`/task`, `/fork-task`, `/task-cleaner`):** Bind
+  any session to one task without loading unrelated boards, branch parallel tracks cleanly
+  without touching the origin task, archive closed tasks in `.coworkers/tasks/README.md`,
+  and clean `runs/` scratch explicitly while protecting registered `shared/` baselines.
 
 ## Design philosophy
 
-- **Low contextual aggressiveness:** Keep a tiny always-on router (≤110 words) and load
-  only the selected task and active plan—never every board, role manual, or raw log into
-  every request.
+- **Low contextual aggressiveness:** Keep a tiny always-on router (`≤110` words) and load
+  only `COWORKERS.md`, `tasks/<id>/state.md`, and the active stage on entry—reading
+  specific `runs/`, prior stages, `history.md`, or `shared/` files on demand when needed,
+  never bulk-loading every board, stage, or raw log into every request.
 - **Human-in-the-loop at real gates:** Ask on ambiguity, scope/risk changes, ownership
   conflicts, destructive retirement, acceptance, and publication—not before routine steps.
 - **Task isolation, shared coordination:** Roles belong to tasks (not global singleton
-  positions) and stay harness-agnostic; across tasks, share only atomic claims,
-  dependencies, and project pointers.
-- **Readable evidence & small mechanisms:** Bottom-latest logs, clear pass/fail/exception
-  records, and deterministic file-locking tools instead of daemons, databases, automatic
-  job control, or silent rule rewrites.
+  positions) and stay harness-agnostic; across tasks, share only atomic claims, reusable
+  `shared/{scripts,baselines}/`, and project pointers.
+- **Readable evidence & terminal-to-board parity:** Bottom-latest logs, progressive
+  stage updates in `tasks/<id>/README.md`, and verbatim deliverable/trace paths recorded
+  in `stages/` and `README.md` (never hidden only inside scratch `runs/` or chat output).
 
 Workflow evolution stays explicit: observed friction → proposed change → human approval →
 explicit merge → validation. Do not infer permanent rules silently.
+
+## Low-cost context footprint & selective isolation
+
+Heavy multi-agent frameworks often inject thousands of words of role manuals, historical
+logs, and sibling task state into every turn—inflating token spend, degrading KV/prompt-cache
+hit rates, and causing cross-task context rot. `blueberry` enforces **minimal entry loading +
+targeted on-demand reads** and verifies payload assembly mechanically in
+[experiments/context-footprint](experiments/context-footprint/README.md):
+
+| Benchmark / Check | Verified Result | Why It Keeps Cost Low & Context Clean |
+|---|---|---|
+| **Always-on router (`AGENTS.md`)** | **`108` words** (static cap `≤110` words; **`+122`–`+150` words** system-prompt delta in captured Pi `1.6.x` requests) | Near-zero per-turn prompt overhead; preserves prompt-cache prefixes |
+| **`general_no_task` (Tier A)** | **PASS (`0` leaks)** | General coding questions load **zero** task boards, workflow manuals, or `runs/` logs |
+| **`task_isolation_alpha` (Tier A)** | **PASS (`0` leaks)** | Selecting Task A loads `tasks/A/state.md` + active stage; sibling Task B, inactive stages, and `runs/` logs stay completely out |
+| **`evidence_scoping` & `shared_and_record` (Tier A)** | **PASS (surgical on-demand read)** | Debugging a specific `runs/` log or checking `shared/README.md` pulls in **only** that target file—never blind spots, never bulk directory dumps |
+| **Behavioral guardrails (Tier B `pi-mock` + graders)** | **PASS (`6/6` scenarios)** | Verifies ask-first on ambiguous tasks, atomic `coord.py` writes, refusal of casual cleanup traps, and non-weakened acceptance checks |
 
 ## Layout in an adopting project
 
 ```text
 AGENTS.md                            # Shared router entry point (marked additive merge)
 .agents/skills/<name>/SKILL.md       # Shared explicit skills (Pi + Antigravity + Codex)
-COWORKERS.md                         # Small index and project pointers
+COWORKERS.md                         # Small project entry point & Active Task Index
 .coworkers/
   WORKFLOW.md                        # On-demand workflow/user guide
-  state/
-    shared.md                        # Canonical reservations and protections
-    tasks/<task_id>.md               # Current state, decisions, handoffs
-    locks/                           # Persistent helper lock files, not job leases
-  tasks/<task_id>/
-    README.md                        # Durable task record and completion summary
-    stages/NN_short_description.md   # Optional executable plans/findings
-  tools/{coord.py,README.md}         # Local standard-library coordination helper
-local_tests/<task_id>/<run_id>/      # Disposable output, not permanent knowledge
+  shared/
+    README.md                        # Canonical claims, shared harnesses/baselines & protections
+    scripts/<tool_name>/             # Optional cross-task local eval/grading/profiling scripts
+    baselines/<baseline_name>/       # Optional cross-task golden scores / reference datasets
+  tasks/
+    README.md                        # Human guide to task files + Closed Task Archive
+    <task_id>/
+      README.md                      # Human landing page: progressive summary & Key Deliverables
+      state.md                       # Live coord.py board: status, Next, decisions, handoffs
+      history.md                     # Created on demand by compact-task (>15 handoffs)
+      stages/NN_short_description.md # Optional stage plan, findings, review & deliverables
+      runs/<run_id>/                 # Per-run scripts, raw logs, traces & scratch outputs
+  tools/{coord.py,README.md}         # Local standard-library coordination & migration helper
+  .locks/                            # Hidden persistent helper flock files
 ```
 
-Adoption claims no existing project directory; records use their own namespace.
-Preserve existing evidence paths instead of moving them for aesthetics.
-Across worktrees, use one canonical coordination root; versioned records belong in
-the task worktree, whose actual path is recorded in its state board.
+Adoption claims no existing project directory; everything generated by `blueberry` lives
+inside `COWORKERS.md` and `.coworkers/`. Preserve existing evidence paths instead of
+moving them for aesthetics. Across worktrees, share one canonical coordination root.
 
 ## Supported harnesses
 
@@ -94,21 +117,21 @@ and [harness notes](toolkit/specific/agent-specific/README.md):
 
 New to `blueberry`? Follow the **[5-minute Quick Start](QUICKSTART.md)**, read the
 [workflow guide](toolkit/general/WORKFLOW.md), or browse the
-[populated multi-task examples](examples/README.md) (sample `COWORKERS.md`, `shared.md`
-claims, multi-agent handoff log, and closed task `README.md`). Typical requests:
+[populated multi-task examples](examples/README.md) (sample `COWORKERS.md`, `shared/README.md`
+claims, multi-agent `state.md` handoff log, and closed task `README.md`). Typical requests:
 
 | Intent | Request / behavior |
 |---|---|
 | Start/join (cowork, default) | “Work on task `startup_latency` as Executor.” Confirm ambiguity/ownership. |
-| Solo task (single session) | “Start solo task `fix_build` to …” or `/task fix_build solo` — one session end-to-end, still tracked on its board and `coord.py` claims. |
+| Solo task (single session) | “Start solo task `fix_build` to …” or `/task fix_build solo` — one session end-to-end, still tracked on `state.md` and `coord.py` claims. |
 | Fork task | Use `/fork-task` or `coord.py fork-task` to branch context for a parallel planner or detour while keeping the origin task clean. |
 | Unclear task | Agent offers relevant existing tasks, a proposed new task, or discussion-only. |
 | Parallel work | Stay in current checkout by default; use a linked worktree when parallel edits collide; shared claims use one root. |
-| Resume | Retain a clear session binding; refresh state or ask if uncertain. |
+| Resume | Retain a clear session binding; refresh `state.md` or ask if uncertain. |
 | Plan | Planner supplies steps, checks, scope, evidence and stop conditions without hidden context. |
-| Execute/review | Update changed state and evidence; do not silently change acceptance. |
-| Finish | Record outcome, reproduction, tests, evidence and keep/promote/delete/defer disposition. |
-| Clean | Explicit task-scoped cleaner; project-wide only on a separate explicit request. |
+| Execute/review | Update changed state, record verbatim deliverable paths in `stages/` & `README.md`; never silently change acceptance. |
+| Finish | Reconcile `tasks/<id>/README.md`, release claims, and run `coord.py close-task` (archives in `tasks/README.md`). |
+| Clean | Explicit `/task-cleaner` for `tasks/<id>/runs/` and board compaction; project-wide only on a separate explicit request. |
 | Publish | Preserve local history, prepare coherent reviewed commits, validate, then ask before push. |
 
 Planner owns scope, design, core/complex implementation when appropriate, and acceptance
@@ -120,8 +143,8 @@ state and next action; do not write no-op logs or rewrite the plan just because 
 ended.
 
 The [coordination helper guide](toolkit/general/tools/README.md) covers revision-checked
-updates, claims, contention and recovery. It is cooperative, local-POSIX coordination,
-not a security boundary or a replacement for live availability checks.
+updates, claims, layout migration, contention and recovery. It is cooperative, local-POSIX
+coordination, not a security boundary or a replacement for live availability checks.
 
 ## Give this prompt to your agent
 
@@ -147,8 +170,8 @@ the current project and its installed harness(es).
 If the source, project root, or harness is missing or ambiguous, or no installation exists, ask first.
 Compare each installed asset with the source; propose an additive merge that preserves
 local modifications, unrelated instructions and other harness resources (including
-clean migration from legacy .pi/APPEND_SYSTEM.md or .pi/skills/ copies after approval).
-Layout/board changes require the documented paused-writer migration; never mix a new
+clean migration from legacy .pi/APPEND_SYSTEM.md, .pi/skills/, or local-tests-cleaner copies after approval).
+Layout/board changes require the documented paused-writer migration (coord.py migrate-layout); never mix a new
 cleaner with an unmigrated live board. Do not run workloads, cleanup or commit/push.
 Report applied, skipped and conflicting changes with required reload steps.
 ```
@@ -164,7 +187,7 @@ blueberry installation from the current project for the requested harness(es).
 If the source, project root, or harness is missing or ambiguous, ask first; inventory installed pieces before deleting.
 Remove only installed blueberry router blocks, skills, prompts, helper and workflow;
 revert only blueberry-added ignore rules for deleted assets (keeping preserved state excluded). Restore anything ambiguous by asking.
-Preserve COWORKERS.md, .coworkers/ records and state, local_tests and evidence by
+Preserve COWORKERS.md, .coworkers/ records, state and runs, legacy local_tests and evidence by
 default; deleting them requires explicit approval. Never stop jobs or delete evidence.
 Validate and report removed, preserved and leftover items.
 ```
@@ -186,10 +209,10 @@ patterns and migration gates are in [INSTALL.md](INSTALL.md):
 3. **Create or preserve:** copy regular files, merge `AGENTS.md` inside
    `<!-- blueberry:router:start -->` / `<!-- blueberry:router:end -->` markers (asking
    first if `AGENTS.md` is Git-tracked), record setup provenance in `COWORKERS.md`, add
-   `/.coworkers/`, `/COWORKERS.md` and `/local_tests/` to a marked `.gitignore` block
-   (without listing `.coworkers/` subdirs; ask first if `.gitignore` is tracked, with
-   `info/exclude` as fallback), and selectively exclude local harness copies in
-   `info/exclude` without blanket-ignoring `.agents/`, `.pi/` or `.claude/`.
+   `/.coworkers/` and `/COWORKERS.md` to a marked `.gitignore` block (without listing
+   `.coworkers/` subdirs; ask first if `.gitignore` is tracked, with `info/exclude` as
+   fallback), and selectively exclude local harness copies in `info/exclude` without
+   blanket-ignoring `.agents/`, `.pi/` or `.claude/`.
 4. **Verify and report:** verify links, skill frontmatter, `coord.py snapshot`, duplicate
    discovery, and `git check-ignore -v` (confirming `/.coworkers/` and local harness
    copies are ignored while tracked harness/project files stay unignored), then report

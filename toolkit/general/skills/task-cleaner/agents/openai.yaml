@@ -1,0 +1,5 @@
+interface:
+  display_name: "Task Cleaner"
+  short_description: "Explicit task-scoped runs cleanup and bottom-latest board compaction."
+policy:
+  allow_implicit_invocation: false

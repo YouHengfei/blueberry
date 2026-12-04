@@ -73,7 +73,7 @@ Antigravity deprecates legacy `.agents/workflows/*.md` in favor of Agent Skills 
 - **Explicit-invocation boundary:** keep `disable-model-invocation: true` in `SKILL.md`
   for cross-harness parity with Pi, but note that official Antigravity `skills.md` only
   documents `name` and `description` frontmatter. Until interactively verified, treat
-  `local-tests-cleaner` and `task` explicit-only gates as instruction-level safeguards,
+  `task-cleaner` and `task` explicit-only gates as instruction-level safeguards,
   not harness-enforced locks. Installing or reading a skill never invokes it.
 - **Sessions, subagents and `/learn`:** Antigravity rereads rules and skills before each
   turn; in `agy` CLI run `/skills reload` (or start a new conversation) to refresh

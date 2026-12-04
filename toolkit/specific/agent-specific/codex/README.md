@@ -45,7 +45,7 @@ with zero duplicate files. Installed copies are independent of this checkout.
 - **Explicit-only gate (`agents/openai.yaml`):** Codex controls implicit model invocation
   via `<skill>/agents/openai.yaml` (`policy.allow_implicit_invocation: false`), not only
   `SKILL.md` frontmatter. Copy the full skill directory (including `agents/openai.yaml`)
-  so `local-tests-cleaner` and `task` stay explicit-only (`$local-tests-cleaner`, `$task`,
+  so `task-cleaner` and `task` stay explicit-only (`$task-cleaner`, `$task`,
   or via `/skills`). Installing or reading a skill never invokes it.
 - Verify configuration and loaded skills via `/status` and `/skills` in a fresh Codex
   session without invoking cleanup. Report interactive discovery as unverified if not

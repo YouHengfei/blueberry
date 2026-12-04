@@ -15,11 +15,13 @@ Run `python3 .coworkers/tools/coord.py status --format text` (using the canonica
 tasks, `Next` owners and active claims without reading all task boards. Read `COWORKERS.md`
 if project context or canonical root pointers are needed. Bind only this conversation to
 the requested task and a verified mode/role/session identity (in `solo` mode, one session
-owns the task end-to-end on its board without Planner/Executor split). Read only the
-selected task state and active plan. Do not create a global current-task file, claim
-another owner's role, or start a workload merely to select it. If the task/role is
-ambiguous, offer relevant existing tasks, a proposed snake_case new task (cowork default,
-or solo), or discussion-only; ask before ambiguous creation/joining. Missing or legacy
-layout requires approved setup/migration, not a silent reset. Report the selected task,
-mode/role, `Next` action, relevant active claims and unresolved ownership;
+owns the task end-to-end on its board without Planner/Executor split). On selection, read
+only `.coworkers/tasks/<task_id>/state.md` and the active stage plan (`stages/NN_*.md`)—read
+specific `runs/` outputs, prior stages, `README.md`, `history.md` or `shared/` entries on
+demand when needed, never bulk-loading all task boards or scratch trees. Do not create a
+global current-task file, claim another owner's role, or start a workload merely to select
+it. If the task/role is ambiguous, offer relevant existing tasks, a proposed snake_case new
+task (cowork default, or solo), or discussion-only; ask before ambiguous creation/joining.
+Missing or legacy layout requires approved setup/migration, not a silent reset. Report the
+selected task, mode/role, `Next` action, relevant active claims and unresolved ownership;
 do not read all task boards.

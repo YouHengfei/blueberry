@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -23,7 +24,10 @@ except ImportError:
     fcntl = None
 
 MAX_BYTES = 2 * 1024 * 1024
-SHARED = ".coworkers/state/shared.md"
+SHARED = ".coworkers/shared/README.md"
+TASKS_INDEX = ".coworkers/tasks/README.md"
+LOCKS_DIR = ".coworkers/.locks"
+LEGACY_SHARED = ".coworkers/state/shared.md"
 START = "<!-- blueberry:claims:start -->"
 END = "<!-- blueberry:claims:end -->"
 HEADER = "| Claim | Task | Session | Resources | Since | Job |"
@@ -56,6 +60,21 @@ def check_session(value):
     if not SESSION.fullmatch(value):
         raise CoordinationError("invalid session identity")
     return value
+
+
+def task_board_rel(task):
+    check_task(task)
+    return f".coworkers/tasks/{task}/state.md"
+
+
+def task_record_rel(task):
+    check_task(task)
+    return f".coworkers/tasks/{task}/README.md"
+
+
+def task_history_rel(task):
+    check_task(task)
+    return f".coworkers/tasks/{task}/history.md"
 
 
 def cell(value):
@@ -208,17 +227,25 @@ def _append_section_line(lines, heading, entry):
     return lines
 
 
-def _append_index_row(text, row):
+def _append_table_row(text, heading, row, missing_msg):
     lines = text.splitlines()
-    start, end = _section_bounds(lines, "## Active task index")
+    start, end = _section_bounds(lines, heading)
     sep = next((i for i in range(start + 1, end) if lines[i].strip().startswith("|---")), None)
     if sep is None:
-        raise CoordinationError("missing Active task index table in COWORKERS.md")
+        raise CoordinationError(missing_msg)
     insert_at = sep + 1
     while insert_at < end and lines[insert_at].lstrip().startswith("|"):
         insert_at += 1
     lines.insert(insert_at, row)
     return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+
+
+def _append_index_row(text, row):
+    return _append_table_row(text, "## Active task index", row, "missing Active task index table in COWORKERS.md")
+
+
+def _append_archive_row(text, row):
+    return _append_table_row(text, "## Closed task archive", row, "missing Closed task archive table in tasks/README.md")
 
 
 def _remove_index_row(text, task):
@@ -307,7 +334,7 @@ def _board_warnings(task, text, byte_len):
         )
     if decisions > DECISION_WARN_LIMIT:
         warnings.append(
-            f"decisions={decisions} (>{DECISION_WARN_LIMIT}); review with '/local-tests-cleaner' (preserve binding constraints)"
+            f"decisions={decisions} (>{DECISION_WARN_LIMIT}); review with '/task-cleaner' (preserve binding constraints)"
         )
     if byte_len > BOARD_WARN_BYTES:
         warnings.append(
@@ -316,14 +343,30 @@ def _board_warnings(task, text, byte_len):
     return warnings
 
 
+def _render_tasks_index():
+    return (
+        "# Task workspaces\n\n"
+        "Each task directory `.coworkers/tasks/<task_id>/` keeps its operational and durable files together:\n\n"
+        "- `README.md` — human overview, progressive stage validation, and verbatim key deliverable paths\n"
+        "- `state.md` — live `coord.py` board: current status, `Next` owner, binding decisions, and newest handoffs\n"
+        "- `stages/NN_<slug>.md` — optional stage plan, execution notes, review verdict, and stage deliverables\n"
+        "- `runs/<run_id>/` — per-run scripts, configs, raw logs, traces, and scratch outputs (cleaned by `/task-cleaner`)\n"
+        "- `history.md` — archived older handoffs created on demand by `coord.py compact-task`\n\n"
+        "Active tasks are listed in `COWORKERS.md`. Closed tasks are archived below by `coord.py close-task`.\n\n"
+        "## Closed task archive\n\n"
+        "| Closed | Task ID | Outcome | Lineage | Summary / verdict | Record |\n"
+        "|---|---|---|---|---|---|\n"
+    )
+
+
 def _render_task_board(task, goal, planner, workspace, mode="cowork", forked_from=None, context=None, copied_decisions=()):
     if mode not in MODES:
         raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
     fork_line = f"- Forked from: {forked_from}\n" if forked_from else ""
     deps_line = (
-        f"- Dependencies: forked from `{forked_from}` (origin board unchanged; register cross-task uses in `shared.md`)\n\n"
+        f"- Dependencies: forked from `{forked_from}` (origin board unchanged; register cross-task uses in `{SHARED}`)\n\n"
         if forked_from
-        else "- Dependencies: (register cross-task uses in `shared.md`)\n\n"
+        else f"- Dependencies: (register cross-task uses in `{SHARED}`)\n\n"
     )
     decision_lines = list(copied_decisions)
     if forked_from and context:
@@ -353,8 +396,8 @@ def _render_task_board(task, goal, planner, workspace, mode="cowork", forked_fro
         "- Stage: single_stage\n"
         f"{role_block}"
         f"- Workspace: {workspace}\n"
-        f"- Records: .coworkers/tasks/{task}/README.md\n"
-        "- Plan: (inline or stage link)\n\n"
+        f"- Records: {task_record_rel(task)}\n"
+        f"- Plan: (inline or .coworkers/tasks/{task}/stages/NN_slug.md)\n\n"
         "## Scope and acceptance\n\n"
         "- Write scope & non-goals: (intended scope is not an active claim)\n"
         "- Acceptance: (observable checks, thresholds, exceptions)\n"
@@ -387,7 +430,7 @@ def _render_task_record(task, goal, forked_from=None, context=None):
         "| Check | Code / config / environment | Baseline | Result | Acceptance / exception |\n"
         "|---|---|---|---|---|\n\n"
         "## Evidence manifest\n\n"
-        "| Artifact / real workspace | Retained or removed | Provenance / checksum | Purpose |\n"
+        "| Artifact / deliverable path | Retained or removed | Provenance / checksum | Purpose |\n"
         "|---|---|---|---|---|\n\n"
         "## Closure\n\n"
         "- Acceptance & exceptions:\n"
@@ -414,13 +457,16 @@ class Store:
         self.device = self.root.stat().st_dev
 
     def target(self, name):
-        valid = name in ("COWORKERS.md", SHARED)
-        match = re.fullmatch(r"\.coworkers/state/tasks/([^/]+)\.md", name)
+        valid = name in ("COWORKERS.md", SHARED, TASKS_INDEX)
+        match = re.fullmatch(r"\.coworkers/tasks/([^/]+)/state\.md", name)
         if match:
             check_task(match[1])
             valid = True
         if not valid:
-            raise CoordinationError("target must be COWORKERS.md, shared.md or a task state board")
+            raise CoordinationError(
+                "target must be COWORKERS.md, .coworkers/shared/README.md, "
+                ".coworkers/tasks/README.md, or .coworkers/tasks/<task_id>/state.md"
+            )
         return self.safe_path(name)
 
     def safe_path(self, relative, create_parents=False):
@@ -467,7 +513,7 @@ class Store:
             raise CoordinationError("OS advisory locking requires POSIX; unsupported platform")
         self.target(name)
         key = hashlib.sha256(name.encode()).hexdigest()
-        path = self.safe_path(f".coworkers/state/locks/{key}.lock", create_parents=True)
+        path = self.safe_path(f"{LOCKS_DIR}/{key}.lock", create_parents=True)
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             info = os.fstat(fd)
@@ -510,6 +556,15 @@ class Store:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
+    def _ensure_tasks_index(self):
+        if self.read(TASKS_INDEX) is not None:
+            return False
+        with self.lock(TASKS_INDEX):
+            if self.read(TASKS_INDEX) is not None:
+                return False
+            self.replace(TASKS_INDEX, _render_tasks_index().encode("utf-8"))
+            return True
+
     def snapshot(self, name):
         content = self.read(name)
         if name == SHARED and content is not None:
@@ -540,7 +595,7 @@ class Store:
         if action == "claim":
             if not items:
                 raise CoordinationError("at least one resource is required")
-            if self.read(f".coworkers/state/tasks/{task}.md") is None:
+            if self.read(task_board_rel(task)) is None:
                 raise CoordinationError("task state board missing; obtain task selection/setup approval first")
         with self.lock(SHARED):
             previous = self.read(SHARED)
@@ -573,8 +628,8 @@ class Store:
             self.replace(SHARED, new_text.encode())
         return {"claim": claim_id, "revision": revision(new_text.encode()), "action": action}
 
-    def status(self):
-        """Read-only cross-task and claims summary; creates no files or locks."""
+    def status(self, include_closed=False):
+        """Read-only cross-task and claims summary; reads only tasks/*/state.md and shared/README.md."""
         shared = self.read(SHARED)
         claims = []
         if shared is not None:
@@ -586,21 +641,30 @@ class Store:
                     enriched["stale_hints"] = hints
                 claims.append(enriched)
         tasks = []
-        tasks_dir = self.root / ".coworkers/state/tasks"
+        closed_tasks = 0
+        tasks_dir = self.root / ".coworkers/tasks"
         if tasks_dir.exists() and not tasks_dir.is_symlink() and tasks_dir.is_dir():
             for entry in sorted(tasks_dir.iterdir()):
-                if entry.suffix != ".md" or not TASK.fullmatch(entry.stem) or len(entry.stem) > 64:
+                if entry.is_symlink() or not entry.is_dir():
                     continue
-                rel = f".coworkers/state/tasks/{entry.name}"
+                if not TASK.fullmatch(entry.name) or len(entry.name) > 64:
+                    continue
+                rel = task_board_rel(entry.name)
                 raw = self.read(rel)
                 if raw is None:
                     continue
                 fields = _parse_task_fields(raw.decode())
+                state_val = fields.get("State", "")
+                is_closed = state_val.strip().lower() in ("done", "cancelled")
+                if is_closed:
+                    closed_tasks += 1
+                    if not include_closed:
+                        continue
                 mode_raw = fields.get("Mode", "cowork").strip("` ").lower()
                 tasks.append({
-                    "task": entry.stem,
+                    "task": entry.name,
                     "mode": mode_raw if mode_raw in MODES else "cowork",
-                    "state": fields.get("State", ""),
+                    "state": state_val,
                     "stage": fields.get("Stage", ""),
                     "next": fields.get("Next", ""),
                     "owner": fields.get("Owner", ""),
@@ -608,10 +672,16 @@ class Store:
                     "executors": fields.get("Executors", ""),
                     "blocked": fields.get("Blocked by / Unblock", ""),
                 })
-        return {"root": str(self.root), "tasks": tasks, "claims": claims}
+        return {
+            "root": str(self.root),
+            "tasks": tasks,
+            "closed_tasks": closed_tasks,
+            "include_closed": bool(include_closed),
+            "claims": claims,
+        }
 
     def init_task(self, task, goal, planner="(unassigned)", workspace="(current workspace)", purpose=None, mode="cowork"):
-        """Create task state board, durable README (if absent), and append COWORKERS.md row."""
+        """Create task state.md, durable README.md (if absent), tasks/README.md, and COWORKERS.md row."""
         check_task(task)
         if mode not in MODES:
             raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
@@ -621,21 +691,19 @@ class Store:
         summary = cell(purpose if purpose is not None else goal)
         if self.read("COWORKERS.md") is None:
             raise CoordinationError("COWORKERS.md missing; run approved setup first")
-        board = f".coworkers/state/tasks/{task}.md"
+        self._ensure_tasks_index()
+        board = task_board_rel(task)
         result = self.update(board, "missing", _render_task_board(task, goal, planner, workspace, mode=mode))
-        record_rel = f".coworkers/tasks/{task}/README.md"
+        record_rel = task_record_rel(task)
         record_path = self.safe_path(record_rel, create_parents=True)
         record_created = False
         if not record_path.exists():
             fd = os.open(record_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-            try:
-                with os.fdopen(fd, "wb") as stream:
-                    stream.write(_render_task_record(task, goal).encode("utf-8"))
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                record_created = True
-            except Exception:
-                raise
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(_render_task_record(task, goal).encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            record_created = True
         today = datetime.now().strftime("%Y-%m-%d")
         row = f"| {today} | {task} | {summary} | `{board}` |"
         with self.lock("COWORKERS.md"):
@@ -658,7 +726,7 @@ class Store:
             raise CoordinationError("fork target task must differ from source task")
         if self.read("COWORKERS.md") is None:
             raise CoordinationError("COWORKERS.md missing; run approved setup first")
-        source_raw = self.read(f".coworkers/state/tasks/{source}.md")
+        source_raw = self.read(task_board_rel(source))
         if source_raw is None:
             raise CoordinationError(f"source task state board missing: {source}")
         source_text = source_raw.decode()
@@ -676,13 +744,14 @@ class Store:
         if context is not None:
             cell(context)
         copied = _extract_section_bullets(source_text, "## Decisions") if copy_decisions else []
-        board = f".coworkers/state/tasks/{task}.md"
+        self._ensure_tasks_index()
+        board = task_board_rel(task)
         rendered = _render_task_board(
             task, resolved_goal, planner, resolved_workspace, mode=resolved_mode,
             forked_from=source, context=context, copied_decisions=copied,
         )
         result = self.update(board, "missing", rendered)
-        record_rel = f".coworkers/tasks/{task}/README.md"
+        record_rel = task_record_rel(task)
         record_path = self.safe_path(record_rel, create_parents=True)
         record_created = False
         if not record_path.exists():
@@ -722,7 +791,7 @@ class Store:
             cell(stage)
         if blocker is not None and blocker != "":
             cell(blocker)
-        board = f".coworkers/state/tasks/{task}.md"
+        board = task_board_rel(task)
         heading = "## Handoffs" if kind == "handoff" else "## Decisions"
         entry = f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {actor} — {message}"
         with self.lock(board):
@@ -764,8 +833,8 @@ class Store:
         check_task(task)
         if not isinstance(keep_handoffs, int) or isinstance(keep_handoffs, bool) or not 1 <= keep_handoffs <= 200:
             raise CoordinationError("--keep-handoffs must be an integer between 1 and 200")
-        board = f".coworkers/state/tasks/{task}.md"
-        history_rel = f".coworkers/tasks/{task}/history.md"
+        board = task_board_rel(task)
+        history_rel = task_history_rel(task)
         with self.lock(board):
             previous = self.read(board)
             if previous is None:
@@ -810,7 +879,7 @@ class Store:
             raise CoordinationError("outcome must be done or cancelled")
         if disposition is not None:
             cell(disposition)
-        record_rel = f".coworkers/tasks/{task}/README.md"
+        record_rel = task_record_rel(task)
         if record is None:
             record_path = self.safe_path(record_rel)
             if not record_path.is_file():
@@ -829,12 +898,16 @@ class Store:
                     raise CoordinationError(
                         f"task {task} still holds {len(active)} active claim(s); stop jobs and release first", 3
                     )
-        board = f".coworkers/state/tasks/{task}.md"
+        board = task_board_rel(task)
         entry = f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {actor} — closed ({outcome}): {verdict}"
+        lineage = "-"
         with self.lock(board):
             previous = self.read(board)
             if previous is None:
                 raise CoordinationError("task state board missing")
+            fields_before = _parse_task_fields(previous.decode())
+            if fields_before.get("Forked from"):
+                lineage = cell(f"fork of {fields_before['Forked from']}")
             lines = previous.decode().splitlines()
             cs_start, cs_end = _section_bounds(lines, "## Current state")
             cs_end = _update_section_field(lines, cs_start, cs_end, "State", outcome)
@@ -860,8 +933,151 @@ class Store:
                 updated, index_removed = _remove_index_row(raw.decode(), task)
                 if index_removed:
                     self.replace("COWORKERS.md", updated.encode("utf-8"))
+        archived = False
+        today = datetime.now().strftime("%Y-%m-%d")
+        archive_row = f"| {today} | {task} | {outcome} | {lineage} | {verdict} | `{record_rel}` |"
+        with self.lock(TASKS_INDEX):
+            idx_raw = self.read(TASKS_INDEX)
+            idx_text = _render_tasks_index() if idx_raw is None else idx_raw.decode()
+            if f"| {task} |" not in idx_text and "## Closed task archive" in idx_text:
+                self.replace(TASKS_INDEX, _append_archive_row(idx_text, archive_row).encode("utf-8"))
+                archived = True
+            elif idx_raw is None:
+                self.replace(TASKS_INDEX, idx_text.encode("utf-8"))
         return {"task": task, "outcome": outcome, "revision": revision(encoded),
-                "index_removed": index_removed, "entry": entry}
+                "index_removed": index_removed, "archived": archived, "entry": entry}
+
+    def migrate_layout(self, apply=False, move_local_tests=False):
+        """Migrate v2 (.coworkers/state/*, optional local_tests/*) to task-centric v3 layout."""
+        if self.read("COWORKERS.md") is None:
+            raise CoordinationError("COWORKERS.md missing; run approved setup first")
+        legacy_shared_path = self.safe_path(LEGACY_SHARED)
+        moved_shared = False
+        if legacy_shared_path.exists():
+            legacy_shared_text = legacy_shared_path.read_text(encoding="utf-8")
+            active_claims = parse_claims(legacy_shared_text)
+            if active_claims:
+                raise CoordinationError(
+                    f"legacy {LEGACY_SHARED} holds {len(active_claims)} active claim(s); pause writers and release first",
+                    3,
+                )
+            existing_v3_shared = self.read(SHARED)
+            if existing_v3_shared is not None and existing_v3_shared.decode("utf-8") != legacy_shared_text:
+                raise CoordinationError(f"both {LEGACY_SHARED} and {SHARED} exist with differing contents")
+            moved_shared = True
+
+        legacy_tasks_dir = self.root / ".coworkers/state/tasks"
+        moved_boards = []
+        if legacy_tasks_dir.exists():
+            if legacy_tasks_dir.is_symlink() or not legacy_tasks_dir.is_dir():
+                raise CoordinationError("unsafe legacy .coworkers/state/tasks path")
+            for entry in sorted(legacy_tasks_dir.iterdir()):
+                if entry.is_symlink() or entry.suffix != ".md":
+                    raise CoordinationError(f"unexpected entry in legacy tasks dir: {entry.name}")
+                task = check_task(entry.stem)
+                legacy_rel = f".coworkers/state/tasks/{entry.name}"
+                self.safe_path(legacy_rel)
+                dest_rel = task_board_rel(task)
+                existing_dest = self.read(dest_rel)
+                rewritten = (
+                    entry.read_text(encoding="utf-8")
+                    .replace(LEGACY_SHARED, SHARED)
+                    .replace("in `shared.md`", f"in `{SHARED}`")
+                    .replace("(`shared.md`)", f"(`{SHARED}`)")
+                )
+                if existing_dest is not None and existing_dest.decode("utf-8") != rewritten:
+                    raise CoordinationError(f"both {legacy_rel} and {dest_rel} exist with differing contents")
+                moved_boards.append({"task": task, "from": legacy_rel, "to": dest_rel})
+
+        moved_runs = []
+        local_tests_dir = self.root / "local_tests"
+        if move_local_tests and local_tests_dir.exists():
+            if local_tests_dir.is_symlink() or not local_tests_dir.is_dir():
+                raise CoordinationError("unsafe local_tests directory")
+            for task_entry in sorted(local_tests_dir.iterdir()):
+                if task_entry.is_symlink() or not task_entry.is_dir():
+                    raise CoordinationError(f"non-task or symlink entry in local_tests/: {task_entry.name}; move manually")
+                task = check_task(task_entry.name)
+                for run_entry in sorted(task_entry.iterdir()):
+                    if run_entry.is_symlink():
+                        raise CoordinationError(f"symlink inside local_tests/{task}: {run_entry.name}")
+                    dest_rel = f".coworkers/tasks/{task}/runs/{run_entry.name}"
+                    dest_path = self.safe_path(dest_rel, create_parents=apply) if apply else (self.root / dest_rel)
+                    if dest_path.exists():
+                        raise CoordinationError(f"destination already exists: {dest_rel}")
+                    moved_runs.append({"task": task, "from": f"local_tests/{task}/{run_entry.name}", "to": dest_rel})
+
+        coworkers_before = self.read("COWORKERS.md").decode("utf-8")
+        coworkers_after = (
+            coworkers_before
+            .replace("Layout: task-scoped v2.", "Layout: task-centric v3.")
+            .replace(".coworkers/state/shared.md", SHARED)
+            .replace(".coworkers/state/tasks/<task_id>.md", ".coworkers/tasks/<task_id>/state.md")
+            .replace(".coworkers/state/tasks/<id>.md", ".coworkers/tasks/<id>/state.md")
+        )
+        coworkers_after = re.sub(
+            r"\.coworkers/state/tasks/([a-z][a-z0-9]*(?:_[a-z0-9]+)*)\.md",
+            r".coworkers/tasks/\1/state.md",
+            coworkers_after,
+        )
+        updated_coworkers = coworkers_after != coworkers_before
+        tasks_index_needed = self.read(TASKS_INDEX) is None
+
+        if apply:
+            if moved_shared:
+                text = legacy_shared_path.read_text(encoding="utf-8")
+                with self.lock(SHARED):
+                    if self.read(SHARED) is None:
+                        self.replace(SHARED, text.encode("utf-8"))
+                legacy_shared_path.unlink()
+            for item in moved_boards:
+                src_path = self.safe_path(item["from"])
+                src_text = (
+                    src_path.read_text(encoding="utf-8")
+                    .replace(LEGACY_SHARED, SHARED)
+                    .replace("in `shared.md`", f"in `{SHARED}`")
+                    .replace("(`shared.md`)", f"(`{SHARED}`)")
+                )
+                with self.lock(item["to"]):
+                    if self.read(item["to"]) is None:
+                        self.replace(item["to"], src_text.encode("utf-8"))
+                src_path.unlink()
+            if tasks_index_needed:
+                self._ensure_tasks_index()
+            if updated_coworkers:
+                with self.lock("COWORKERS.md"):
+                    self.replace("COWORKERS.md", coworkers_after.encode("utf-8"))
+            for item in moved_runs:
+                src_run = self.root / item["from"]
+                dst_run = self.root / item["to"]
+                dst_run.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                shutil.move(str(src_run), str(dst_run))
+            if move_local_tests and local_tests_dir.exists():
+                for task_entry in sorted(local_tests_dir.iterdir()):
+                    if task_entry.is_dir() and not any(task_entry.iterdir()):
+                        task_entry.rmdir()
+                if not any(local_tests_dir.iterdir()):
+                    local_tests_dir.rmdir()
+            legacy_locks = self.root / ".coworkers/state/locks"
+            if legacy_locks.exists() and not legacy_locks.is_symlink() and legacy_locks.is_dir():
+                for lk in list(legacy_locks.glob("*.lock")):
+                    if not lk.is_symlink():
+                        lk.unlink()
+                if not any(legacy_locks.iterdir()):
+                    legacy_locks.rmdir()
+            for legacy_dir in (legacy_tasks_dir, self.root / ".coworkers/state"):
+                if legacy_dir.exists() and not legacy_dir.is_symlink() and legacy_dir.is_dir():
+                    if not any(legacy_dir.iterdir()):
+                        legacy_dir.rmdir()
+
+        return {
+            "applied": apply,
+            "moved_shared": moved_shared,
+            "moved_boards": moved_boards,
+            "moved_runs": moved_runs,
+            "tasks_index_created": tasks_index_needed,
+            "updated_coworkers": updated_coworkers,
+        }
 
 
 def format_status_text(data):
@@ -872,6 +1088,8 @@ def format_status_text(data):
         mode_tag = " (solo)" if t.get("mode") == "solo" else ""
         extra = f" | blocked: {t['blocked']}" if t["blocked"] else ""
         lines.append(f"  - {t['task']} [{t['state'] or '?'}]{mode_tag} stage={t['stage'] or '?'} | next: {t['next'] or '?'}{extra}")
+    if data.get("closed_tasks", 0) and not data.get("include_closed"):
+        lines.append(f"Closed tasks: {data['closed_tasks']} (pass --all or see {TASKS_INDEX})")
     lines.append("Claims:")
     if not data["claims"]:
         lines.append("  (none)")
@@ -908,6 +1126,8 @@ def main(argv=None):
                 p.add_argument("--ttl", type=int, default=None, help="optional advisory TTL in minutes (1..43200)")
     p_status = commands.add_parser("status")
     p_status.add_argument("--format", choices=("json", "text"), default="json")
+    p_status.add_argument("--all", dest="include_closed", action="store_true",
+                          help="include closed (done/cancelled) tasks in output")
     p_init = commands.add_parser("init-task")
     p_init.add_argument("--task", required=True)
     p_init.add_argument("--goal", required=True)
@@ -947,6 +1167,12 @@ def main(argv=None):
     p_close.add_argument("--outcome", choices=("done", "cancelled"), default="done")
     p_close.add_argument("--disposition", default=None, help="keep/promote/delete/defer summary")
     p_close.add_argument("--record", default=None, help="durable README path when living in a linked worktree")
+    p_migrate = commands.add_parser("migrate-layout")
+    mode_grp = p_migrate.add_mutually_exclusive_group()
+    mode_grp.add_argument("--dry-run", action="store_true", help="inspect migration actions without writing (default)")
+    mode_grp.add_argument("--apply", action="store_true", help="apply paused-writer v2 -> v3 layout migration")
+    p_migrate.add_argument("--move-local-tests", action="store_true",
+                           help="also move local_tests/<task>/<run> into .coworkers/tasks/<task>/runs/<run>")
     args = parser.parse_args(argv)
     try:
         store = Store(resolve_root(args.root), args.timeout)
@@ -958,7 +1184,7 @@ def main(argv=None):
                 raise CoordinationError("board exceeds 2 MiB limit")
             result = store.update(args.target, args.expected, content.decode("utf-8"))
         elif args.command == "status":
-            result = store.status()
+            result = store.status(include_closed=args.include_closed)
             if args.format == "text":
                 print(format_status_text(result))
                 return 0
@@ -974,6 +1200,8 @@ def main(argv=None):
             result = store.compact_task(args.task, keep_handoffs=args.keep_handoffs)
         elif args.command == "close-task":
             result = store.close_task(args.task, args.by, args.verdict, args.outcome, args.disposition, args.record)
+        elif args.command == "migrate-layout":
+            result = store.migrate_layout(apply=args.apply, move_local_tests=args.move_local_tests)
         elif args.command in ("handoff", "decide"):
             result = store.record_entry(
                 args.task, "handoff" if args.command == "handoff" else "decision",

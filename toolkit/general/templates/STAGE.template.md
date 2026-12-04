@@ -13,18 +13,19 @@ Write with no hidden Planner context; scale detail to risk:
 4. Allowed/prohibited changes and resource/cost limits.
 5. Planner-owned acceptance check (before `ready`): command, prerequisites, expected
    results, negative cases, baseline evidence/limit (or bounded experiment + evidence).
-6. Evidence paths, metrics, stop/replan conditions and cleanup expectations.
+6. Run paths (`runs/<run_id>/`), metrics, stop/replan conditions and cleanup expectations.
+
+## Key deliverables
+
+- Verbatim paths for traces, summaries or patches cited to user (not only in `runs/`).
 
 ## Execution notes
 
-Append timestamped observations at bottom (link raw logs; record failures/deviations).
+Append timestamped notes at bottom (link raw `runs/` logs; record deviations).
 
 ## Findings and review
 
 - Tested code/config/environment:
 - Results, uncertainty and acceptance verdict:
 - Remaining work and next owner:
-- Keep / promote / delete / defer disposition:
-
-Reconcile changes at boundaries; Executor proposes scope/acceptance changes for Planner
-approval. Append corrections rather than rewriting history.
+- Disposition (reconcile `README.md` on acceptance):
