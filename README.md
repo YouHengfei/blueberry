@@ -2,9 +2,12 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [Quick Start](QUICKSTART.md) | [Examples](examples/README.md)
 
-A private, lightweight, agent-first workflow kit for infrastructure development.
-Reusable prompts, Markdown templates, explicit skills and a small coordination
-helper—not an agent runtime, installer, scheduler or project-profile collection.
+A lightweight, low-cost multi-agent and human-in-the-loop workflow add-on for coding
+tasks across different coding harnesses (**Codex CLI, Antigravity, Pi, and Claude Code**).
+Built around **layered rules for layered models**—letting high-reasoning Planners and
+faster, lower-cost Executors collaborate across harnesses over minimal, on-demand Markdown
+context—it ships as reusable prompts, explicit skills, and a zero-daemon CLI rather than
+another agent runtime.
 
 ![blueberry architecture overview](assets/blueberry_v1.jpeg)
 
@@ -19,9 +22,11 @@ helper—not an agent runtime, installer, scheduler or project-profile collectio
   multiple sessions/harnesses, or opt into `Solo` mode when one session owns a task
   end-to-end on its own traceable board.
 - **Model-tiered Cowork (quality, speed & cost balance):** Pair a high-reasoning model
-  (high thinking effort) as **Planner**—co-designing plans with you, publishing
-  executable tasks, and reviewing Executor state/evidence—with faster, lower-cost models
-  (or low-thinking mode) as **Executors** for bounded slices, test loops, and benchmarks.
+  (high thinking effort) as **Planner**—co-designing plans with you, writing core/complex
+  code directly, publishing unambiguous executable tasks, and independently auditing
+  Executor code diffs and raw test results (never taking summaries at face value)—with
+  faster, lower-cost models (or low-thinking mode) as **Executors** for bounded slices,
+  test loops, and benchmarks.
 - **Seamless session resume & cross-harness handoff:** Because each task persists its
   current state, `Next` action, key decisions, tested revision, and verbatim deliverable
   paths on disk, any fresh session—even on a different model or harness—can pick up
@@ -134,13 +139,15 @@ claims, multi-agent `state.md` handoff log, and closed task `README.md`). Typica
 | Clean | Explicit `/task-cleaner` for `tasks/<id>/runs/` and board compaction; project-wide only on a separate explicit request. |
 | Publish | Preserve local history, prepare coherent reviewed commits, validate, then ask before push. |
 
-Planner owns scope, design, core/complex implementation when appropriate, and acceptance
-verdicts; Executor handles delegated bounded slices, test/benchmark runs, evidence and its
-jobs; Reviewer is optional (especially useful when Planner wrote core code). Roles are
-harness-agnostic—any agent or human may fill any role, and one session may fill several.
-Several Executors need distinct work items. At meaningful request boundaries reconcile
-state and next action; do not write no-op logs or rewrite the plan just because a message
-ended.
+Planner assumes Executor may be a faster/weaker model with narrower comprehension and
+coding ability, so Planner owns scope, design, core/complex implementation, and acceptance
+verdicts—treating Executor conclusions with reservation and independently verifying code
+diffs, test assertions, and raw outputs before accepting. Executor handles delegated
+bounded slices, test/benchmark runs, raw evidence and its jobs; Reviewer is optional
+(especially useful when Planner wrote core code). Roles are harness-agnostic—any agent or
+human may fill any role, and one session may fill several. Several Executors need distinct
+work items. At meaningful request boundaries reconcile state and next action; do not write
+no-op logs or rewrite the plan just because a message ended.
 
 The [coordination helper guide](toolkit/general/tools/README.md) covers revision-checked
 updates, claims, layout migration, contention and recovery. It is cooperative, local-POSIX

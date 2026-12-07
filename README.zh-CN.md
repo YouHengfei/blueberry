@@ -2,8 +2,8 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [快速上手指南](QUICKSTART.zh-CN.md) | [实战示例](examples/README.md)
 
-面向基础设施开发的轻量级、Agent 优先（agent-first）多任务协作工作流套件。
-它由可复用提示词、Markdown 模板、显式技能（skills）和一个零依赖协调工具组成——**不是** Agent 运行时、自动安装器、任务调度器或特定项目配置合集。
+一套面向编码任务、轻量且低成本的多 Agent 与人机协同工作流增强套件，打通不同编码 Harness（**Codex CLI、Antigravity、Pi、Claude Code**）之间的跨工具协作。
+它围绕**面向分层模型的分层规则**设计——以极低上下文按需加载，让跨 Harness 的强推理 Planner、低成本 Executor 与人类把关者无缝协同；仅由可复用提示词、Markdown 模板、显式技能和零守护进程 CLI 组成，而**不是**另一套重型 Agent 运行时。
 
 ![blueberry 架构概览](assets/blueberry_v1.jpeg)
 
@@ -11,7 +11,7 @@
 
 - **以任务为中心的聚合目录（Task-centric v3）：** 每个任务完整聚合在同一个目录（`.coworkers/tasks/<id>/`）下，包含面向人阅读的总览与关键产物清单（`README.md`）、实时状态板（`state.md`）、阶段计划与审阅结论（`stages/`）以及测试脚本/日志/Trace 产物（`runs/`）；跨任务互斥锁与可复用评测脚本/基线则统一收拢在 `.coworkers/shared/`。
 - **Cowork（默认）与 Solo 双模式：** 支持跨会话/跨 Harness 的 `Planner ↔ Executor（+ Reviewer）` 协作，也支持 opt-in 的 `Solo` 单会话模式，无需拆分角色仍保留可追踪的任务板。
-- **分档模型协同（兼顾质量、速度与成本）：** 用高推理能力模型（高思考档位）担任 **Planner**，与你共创方案、向 Executor 发布可执行任务并审阅实现状态与证据；用更快、更低成本的模型（或低思考档位）担任 **Executor**，承担边界清晰的子任务、测试循环与压测验证。
+- **分档模型协同（兼顾质量、速度与成本）：** 用高推理能力模型（高思考档位）担任 **Planner**，预设 Executor 可能是理解与编码能力较弱的轻量模型——由 Planner 与你共创方案、亲自编写核心/高复杂代码、发布无歧义的可执行任务，并对 Executor 的结论保持审慎，亲自核对真实代码 diff 与原始测试结果后再验收；用更快、更低成本的模型（或低思考档位）担任 **Executor**，承担边界清晰的子任务、测试循环与压测验证。
 - **无缝断点续做与跨会话接力：** 每个任务的当前状态、`Next` 动作、关键决策、已测版本与完整产物路径都结构化沉淀在本地目录中；遇到上下文压缩、会话中断或切换模型 / Harness 时，新开会话并绑定 `/task <id> <role|solo>` 即可直接接续，无需重复交代背景。
 - **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `compact-task` / `close-task` / `migrate-layout`）保障原子写入、任务板膨胀软提醒，以及带 `--pid`/`--ttl` 过期提示的 GPU / 端口 / 工作区互斥锁。
 - **显式会话绑定、分叉与清理技能（`/task`、`/fork-task`、`/task-cleaner`）：** 无需读取其他任务板即可绑定单个任务，分叉并行实验不污染原任务，关闭任务时自动归档至 `.coworkers/tasks/README.md`，并在保护 `shared/` 公共脚本与基线的前提下显式清理 `runs/` 临时产物。
@@ -87,7 +87,7 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 | 任务不明确 | Agent 列出相关已有任务、建议的新 `snake_case` 任务 ID，或进入仅讨论模式（绝不猜测最近修改的任务）。 |
 | 并行工作 | 默认留在当前 checkout；仅在并行编辑冲突或用户要求时创建独立 worktree，共享同一份 `coord.py` 状态。 |
 | 恢复会话 | 保持当前会话绑定；上下文压缩或恢复不确定时重新确认任务并刷新 `state.md`。 |
-| 规划与核心实现 | Planner 负责范围、设计、核心/高复杂代码实现（适用时）、可执行计划以及 `ready` 前的验收测试。 |
+| 规划与核心实现 | Planner 预设 Executor 能力弱于自己，负责范围、设计、核心/高复杂代码实现、无歧义可执行计划以及 `ready` 前的验收测试；审阅时对 Executor 结论保持保留，亲自核查代码 diff 与原始测试输出后再验收。 |
 | 执行与验证 | Executor 负责委派子切片、测试/压测运行和日志证据，确保关键产物路径完整写入 `stages/` 与 `README.md`，不得未经批准弱化验收检查。 |
 | 结束任务 | 补全任务 `README.md`、释放资源声明并调用 `coord.py close-task`（自动归档至 `tasks/README.md`）。 |
 | 清理临时产物 | 显式调用 `/task-cleaner`（默认清理单个任务的 `runs/` 并压缩任务板；全局清理需单独授权）。 |

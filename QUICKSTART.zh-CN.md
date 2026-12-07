@@ -56,7 +56,7 @@
 适合底层开发、性能优化或长耗时测试压测——把“高阶思考规划”与“高频执行验证”拆开，兼顾质量、速度与成本。
 
 > **推荐模型分档搭配（发挥 blueberry 最大优势）：**
-> - **Planner → 高推理能力模型 + 高思考档位**（如高思考档位的 Gemini / Claude Opus / Codex 推理系列）：与你共创架构与计划、按需负责核心/复杂代码实现、设定 Planner 验收测试、向任务板发布可执行任务，并审阅 Executor 的改动状态与证据。
+> - **Planner → 高推理能力模型 + 高思考档位**（如高思考档位的 Gemini / Claude Opus / Codex 推理系列）：预设 Executor 理解与编码能力较弱——与你共创架构与计划、亲自编写核心/复杂代码、设定 Planner 验收测试、发布无歧义的可执行任务，并对 Executor 的结论保持审慎，亲自核查实际代码 diff 与原始测试/压测输出后再验收。
 > - **Executor → 更快、更低成本的模型或低思考档位**（如 DeepSeek / GLM / Flash 或低思考模式）：承接边界清晰的子任务，低成本高速度跑迭代修复、测试与压测，并回传日志与指标。
 > - **Reviewer（可选）→ 独立的第二模型**，用于交叉审阅高风险 diff 或核心代码。
 >
@@ -79,7 +79,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 *（Codex CLI 中使用 `$task`。）* Executor 默认**只读取** `tasks/startup_latency/state.md`（及当前活跃阶段），用 `coord.py claim` 原子申请 GPU/端口，在 `tasks/startup_latency/runs/` 下跑完测试压测后释放锁，并将指标与完整产物路径回交（`State: review`）。
 
 **第 3 步 — 终端 A（Planner）：**
-让 Planner 审阅 Executor 的实现状态与证据，验收通过（或打回返工），沉淀 `.coworkers/tasks/startup_latency/README.md`，并执行 `coord.py close-task`。
+让 Planner 对 Executor 的结论保持审慎，亲自核对实际代码 diff、验收测试与原始输出（而非轻信交接摘要），确认无误后再验收通过（或打回返工），沉淀 `.coworkers/tasks/startup_latency/README.md`，并执行 `coord.py close-task`。
 
 ---
 

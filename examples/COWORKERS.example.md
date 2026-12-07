@@ -16,8 +16,8 @@ An index, not a global current task.
 
 ## Roles
 
-- **Planner** — scope, design, core code when appropriate, executable plan, acceptance checks before handoff; reviews and accepts or replans.
-- **Executor** — delegated bounded slices, test/benchmark runs and verification in scope; owns its jobs and scratch.
+- **Planner** — owns scope, design, core code (assume Executor may be a weaker/faster model), explicit plans, and acceptance checks before handoff; treat Executor conclusions with reservation and independently verify actual code diffs and raw test results before accepting.
+- **Executor** — bounded delegated slices, test/benchmark runs and raw evidence in scope; owns its jobs and `runs/`.
 - **Reviewer (optional)** — independent audit of risky diffs, core code or disputed evidence.
 
 Roles are harness-agnostic and attach to tasks; one session may fill several. Each task

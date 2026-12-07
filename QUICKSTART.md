@@ -68,10 +68,11 @@ splitting thinking from execution saves time and cost.
 
 > **Recommended model pairing (quality, speed & cost balance):**
 > - **Planner → high-reasoning model in high-thinking mode** (e.g., high-thinking
->   Gemini / Claude Opus / Codex reasoning models): collaborates with you on scope and
->   architecture, writes tricky/core code when appropriate, sets Planner-owned acceptance
->   checks, publishes an executable plan to the task board, and audits Executor diffs and
->   evidence.
+>   Gemini / Claude Opus / Codex reasoning models): assumes Executor may have narrower
+>   comprehension and coding ability—collaborates with you on scope and architecture,
+>   writes tricky/core code directly, sets Planner-owned acceptance checks, publishes
+>   unambiguous plans, and treats Executor conclusions with reservation (independently
+>   auditing actual code diffs and raw test/benchmark outputs before accepting).
 > - **Executor → faster, lower-cost model or low-thinking mode** (e.g., DeepSeek / GLM /
 >   Flash / low-thinking tiers): executes bounded implementation slices, runs iterative
 >   build/test/benchmark loops quickly and cheaply, and reports logs/metrics back.
@@ -101,8 +102,9 @@ benchmarks/tests under `tasks/startup_latency/runs/`, releases claims when jobs 
 hands evidence back (`State: review`).
 
 **Step 3 — Terminal A (Planner):**
-Ask Planner to review the Executor's diff and evidence, accept (or request revisions),
-finalize `.coworkers/tasks/startup_latency/README.md`, and run `coord.py close-task`.
+Ask Planner to independently audit Executor's actual code diff, test checks, and raw
+outputs (not just Executor's summary), accept (or request revisions), finalize
+`.coworkers/tasks/startup_latency/README.md`, and run `coord.py close-task`.
 
 ---
 
