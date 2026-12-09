@@ -802,6 +802,7 @@ class CoordinationTests(unittest.TestCase):
         self.assertTrue((v2 / ".coworkers/shared/README.md").is_file())
         self.assertTrue((v2 / ".coworkers/tasks/README.md").is_file())
         self.assertTrue((v2 / ".coworkers/tasks/legacy_task/state.md").is_file())
+        self.assertTrue((v2 / ".coworkers/tasks/legacy_task/stages").is_dir())
         self.assertTrue((v2 / ".coworkers/tasks/legacy_task/runs/run_01/trace.json").is_file())
         self.assertFalse((v2 / ".coworkers/state").exists())
         self.assertFalse((v2 / "local_tests").exists())
@@ -812,6 +813,50 @@ class CoordinationTests(unittest.TestCase):
         self.assertNotIn("`shared.md`", migrated_board)
         st = coord.Store(v2).status()
         self.assertEqual([t["task"] for t in st["tasks"]], ["legacy_task"])
+
+    def test_task_dir_scaffolding_msg_validation_and_stage_warnings(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        init = self.cli("init-task", "--task", "stage_task", "--goal", "Multi-stage feature", "--planner", "planner/p1")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self.assertTrue((self.root / ".coworkers/tasks/stage_task/stages").is_dir())
+        self.assertTrue((self.root / ".coworkers/tasks/stage_task/runs").is_dir())
+
+        forked = self.cli("fork-task", "--from", "stage_task", "--task", "stage_fork", "--planner", "planner/p2")
+        self.assertEqual(forked.returncode, 0, forked.stderr)
+        self.assertTrue((self.root / ".coworkers/tasks/stage_fork/stages").is_dir())
+        self.assertTrue((self.root / ".coworkers/tasks/stage_fork/runs").is_dir())
+
+        # Bullet --msg supports >512 chars and '|' (up to 1024), and reports a clear error above 1024.
+        long_ok = "A" * 600 + " | metric=ok"
+        ok_dec = self.cli("decide", "--task", "stage_task", "--by", "planner/p1", "--msg", long_ok)
+        self.assertEqual(ok_dec.returncode, 0, ok_dec.stderr)
+        too_long = self.cli("decide", "--task", "stage_task", "--by", "planner/p1", "--msg", "B" * 1025)
+        self.assertEqual(too_long.returncode, 2)
+        self.assertIn("--msg exceeds 1024 characters", too_long.stderr)
+        self.assertNotIn("table cell", too_long.stderr)
+
+        # Advancing stage with empty stages/ and older README.md emits both soft warnings.
+        readme_path = self.root / ".coworkers/tasks/stage_task/README.md"
+        board_path = self.root / ".coworkers/tasks/stage_task/state.md"
+        old_ts = board_path.stat().st_mtime - 120
+        os.utime(readme_path, (old_ts, old_ts))
+        adv = self.cli("handoff", "--task", "stage_task", "--by", "planner/p1",
+                       "--stage", "stage_2_gpu", "--msg", "Advancing to stage 2")
+        self.assertEqual(adv.returncode, 0, adv.stderr)
+        warns = json.loads(adv.stdout).get("warnings", [])
+        self.assertTrue(any("stages/" in w for w in warns), warns)
+        self.assertTrue(any("README.md" in w for w in warns), warns)
+
+        # Adding a stage file and refreshing README.md clears both warnings on next transition.
+        (self.root / ".coworkers/tasks/stage_task/stages/02_gpu.md").write_text("# Stage 2\n")
+        fresh_ts = board_path.stat().st_mtime + 10
+        os.utime(readme_path, (fresh_ts, fresh_ts))
+        clean = self.cli("handoff", "--task", "stage_task", "--by", "planner/p1",
+                         "--stage", "stage_3_perf", "--msg", "Stage 2 done; moving to stage 3")
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertNotIn("warnings", json.loads(clean.stdout))
 
 
 if __name__ == "__main__":

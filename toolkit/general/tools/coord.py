@@ -85,6 +85,16 @@ def cell(value):
     return value
 
 
+def entry_text(value, label="message", max_len=1024):
+    if not value or value != value.strip():
+        raise CoordinationError(f"{label} must be non-empty single-line text without leading/trailing whitespace")
+    if len(value) > max_len:
+        raise CoordinationError(f"{label} exceeds {max_len} characters (got {len(value)}); keep board entries concise and link stage docs for detail")
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise CoordinationError(f"{label} cannot contain newlines or control characters")
+    return value
+
+
 def resource(value):
     cell(value)
     parts = value.split("/")
@@ -324,7 +334,7 @@ def _claim_stale_hints(claim, now=None):
     return hints
 
 
-def _board_warnings(task, text, byte_len):
+def _board_warnings(task, text, byte_len, root=None, kind=None, prev_stage=None, new_stage=None, prev_board_mtime=None):
     warnings = []
     handoffs = len(_extract_section_bullets(text, "## Handoffs"))
     decisions = len(_extract_section_bullets(text, "## Decisions"))
@@ -340,6 +350,27 @@ def _board_warnings(task, text, byte_len):
         warnings.append(
             f"board size {byte_len}B (>{BOARD_WARN_BYTES}B); consider compacting or closing/forking task '{task}'"
         )
+    if root is not None and kind == "handoff":
+        active_stage = (new_stage or _parse_task_fields(text).get("Stage", "")).strip("` ")
+        if active_stage and active_stage.lower() != "single_stage":
+            stages_dir = root / f".coworkers/tasks/{task}/stages"
+            has_stage_md = (
+                stages_dir.exists() and not stages_dir.is_symlink() and stages_dir.is_dir()
+                and any(p.suffix == ".md" and not p.is_symlink() and p.is_file() for p in stages_dir.iterdir())
+            )
+            if not has_stage_md:
+                warnings.append(
+                    f"multi-stage task '{task}' (stage={active_stage}) has no file in .coworkers/tasks/{task}/stages/; record stage plans/notes in stages/NN_<slug>.md"
+                )
+        if new_stage and prev_stage and new_stage != prev_stage:
+            readme_path = root / task_record_rel(task)
+            if (
+                readme_path.exists() and not readme_path.is_symlink() and readme_path.is_file()
+                and prev_board_mtime is not None and readme_path.stat().st_mtime < prev_board_mtime
+            ):
+                warnings.append(
+                    f"stage advanced ({prev_stage} -> {new_stage}) while {task_record_rel(task)} predates previous state.md; reconcile stage validation/deliverables in README.md"
+                )
     return warnings
 
 
@@ -680,8 +711,24 @@ class Store:
             "claims": claims,
         }
 
+    def _ensure_task_dirs(self, task):
+        for sub in ("stages", "runs"):
+            rel = f".coworkers/tasks/{task}/{sub}"
+            path = self.root
+            for part in Path(rel).parts:
+                path = path / part
+                if path.is_symlink():
+                    raise CoordinationError("symlink destinations and parents are not supported")
+                if not path.exists():
+                    path.mkdir(mode=0o700, exist_ok=True)
+                info = path.lstat()
+                if info.st_dev != self.device:
+                    raise CoordinationError("coordination paths cannot cross mounts")
+                if not stat.S_ISDIR(info.st_mode):
+                    raise CoordinationError("non-directory parent")
+
     def init_task(self, task, goal, planner="(unassigned)", workspace="(current workspace)", purpose=None, mode="cowork"):
-        """Create task state.md, durable README.md (if absent), tasks/README.md, and COWORKERS.md row."""
+        """Create task state.md, durable README.md (if absent), stages/, runs/, tasks/README.md, and COWORKERS.md row."""
         check_task(task)
         if mode not in MODES:
             raise CoordinationError(f"mode must be one of: {', '.join(MODES)}")
@@ -694,6 +741,7 @@ class Store:
         self._ensure_tasks_index()
         board = task_board_rel(task)
         result = self.update(board, "missing", _render_task_board(task, goal, planner, workspace, mode=mode))
+        self._ensure_task_dirs(task)
         record_rel = task_record_rel(task)
         record_path = self.safe_path(record_rel, create_parents=True)
         record_created = False
@@ -751,6 +799,7 @@ class Store:
             forked_from=source, context=context, copied_decisions=copied,
         )
         result = self.update(board, "missing", rendered)
+        self._ensure_task_dirs(task)
         record_rel = task_record_rel(task)
         record_path = self.safe_path(record_rel, create_parents=True)
         record_created = False
@@ -780,7 +829,7 @@ class Store:
         """Atomically append a timestamped handoff or decision and optionally update state fields."""
         check_task(task)
         cell(actor)
-        cell(message)
+        entry_text(message, label="--msg")
         if kind not in ("handoff", "decision"):
             raise CoordinationError("kind must be handoff or decision")
         if state is not None and state not in STATES:
@@ -794,11 +843,16 @@ class Store:
         board = task_board_rel(task)
         heading = "## Handoffs" if kind == "handoff" else "## Decisions"
         entry = f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {actor} — {message}"
+        prev_stage = None
+        prev_board_mtime = None
         with self.lock(board):
             previous = self.read(board)
             if previous is None:
                 raise CoordinationError("task state board missing; create task first")
+            board_path = self.safe_path(board)
+            prev_board_mtime = board_path.stat().st_mtime
             text = previous.decode()
+            prev_stage = _parse_task_fields(text).get("Stage", "").strip("` ")
             lines = text.splitlines()
             if any(v is not None for v in (state, next_action, stage, blocker)):
                 cs_start, cs_end = _section_bounds(lines, "## Current state")
@@ -817,7 +871,10 @@ class Store:
             fields = _parse_task_fields(new_text)
         out = {"task": task, "kind": kind, "entry": entry, "revision": revision(encoded),
                "state": fields.get("State", ""), "next": fields.get("Next", "")}
-        warnings = _board_warnings(task, new_text, len(encoded))
+        warnings = _board_warnings(
+            task, new_text, len(encoded), root=self.root, kind=kind,
+            prev_stage=prev_stage, new_stage=stage, prev_board_mtime=prev_board_mtime,
+        )
         if warnings:
             out["warnings"] = warnings
         if print_prompt:
@@ -1041,6 +1098,7 @@ class Store:
                 with self.lock(item["to"]):
                     if self.read(item["to"]) is None:
                         self.replace(item["to"], src_text.encode("utf-8"))
+                self._ensure_task_dirs(item["task"])
                 src_path.unlink()
             if tasks_index_needed:
                 self._ensure_tasks_index()

@@ -26,6 +26,8 @@ class AssetTests(unittest.TestCase):
         self.assertLessEqual(len(text.split()), 110)
         self.assertIn("selected task", text)
         self.assertIn("discussion-only", text)
+        self.assertIn("stage change", text)
+        self.assertIn("compaction", text)
         self.assertNotIn("| Resource |", text)
         self.assertNotIn("## Current task", text)
 
@@ -95,6 +97,8 @@ class AssetTests(unittest.TestCase):
         self.assertIn("or `solo`", workflow)
         self.assertIn("Stay in the current checkout by default", workflow)
         self.assertIn("editable `.venv`", workflow)
+        self.assertIn("re-read `WORKFLOW.md`", workflow)
+        self.assertIn("Multi-stage tasks", workflow)
         stage_tpl = (GENERAL / "templates/STAGE.template.md").read_text()
         self.assertIn("weaker/faster model", stage_tpl)
         self.assertIn("do not trust Executor summary alone", stage_tpl)

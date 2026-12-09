@@ -13,8 +13,8 @@ Copy to `.coworkers/tools/`.
 - Short advisory locks only during writes (never while running jobs). Generic `update`
   on `shared/README.md` cannot edit claims; malformed claims fail closed.
 - IDs: `task` snake_case ≤64 chars; `session` `[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}`;
-  resources slash-separated case-sensitive namespaces (parent/child conflict; aliases
-  not resolved); cells single-line ≤512 chars, no `|` or control chars.
+  resources slash-separated namespaces (parent/child conflict); table cells ≤512 chars
+  (no `|`); `handoff`/`decide` `--msg` single-line ≤1024 chars.
 
 ## Commands
 
@@ -26,7 +26,7 @@ python3 .coworkers/tools/coord.py status --format text [--all]
 python3 .coworkers/tools/coord.py init-task --task <id> --goal '<summary>' [--mode cowork|solo] --planner <role/session>
 python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> --goal '<summary>' [--mode cowork|solo] --planner <role/session> [--context '<brief>'] [--copy-decisions]
 
-# Atomic append handoff/decision (warns >15 handoffs / >20 decisions / >16 KiB)
+# Atomic append handoff/decision (warns on size or missing stages/README on stage advance)
 python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> --state review --next '<owner — action>' --msg '<outcome>' --print-prompt
 python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> --msg '<decision; rationale; evidence>'
 
