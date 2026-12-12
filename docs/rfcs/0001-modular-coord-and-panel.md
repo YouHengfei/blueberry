@@ -138,9 +138,9 @@ Designed for a clean, ergonomic desktop (Mac browser / "Add to Dock") and mobile
 
 | Milestone | Scope | Status |
 |---|---|---|
-| `v0.1.0` Release | Annotated tag at `97db25c9aa1b` on `main` (`77/77` tests green) | Prepared locally (pending push) |
-| `RFC 0001` | `docs/rfcs/0001-modular-coord-and-panel.md` on `feat/v0.2-modular-coord-and-panel` | Drafted locally (pending push) |
-| **Stage 1** | Refactor `coord.py` → thin entrypoint + `coord_lib/` + `install-diff` & tests | Planned (next) |
+| `v0.1.0` Release | Annotated tag at `97db25c9aa1b` on `main` (`77/77` tests green) | Published (tag + GitHub Release) |
+| `RFC 0001` | `docs/rfcs/0001-modular-coord-and-panel.md` on `feat/v0.2-modular-coord-and-panel` | Published on `feat/v0.2-modular-coord-and-panel` |
+| **Stage 1** | Refactor `coord.py` → thin entrypoint + `coord_lib/` + `install-diff` & tests | Implemented & verified on `feat/v0.2-modular-coord-and-panel` |
 | **Stage 2A** | In-terminal SSH TUI (`coord_lib/tui.py` → `coord.py ui`) | Planned |
 | **Stage 2B** | Standalone `npm`-installable Next.js Web Panel (`panel/`) | Planned |
 | **Stage 3** | CLI power tools (`worktree`/`exec`/`doctor`), push hooks, `tmux` steering, multi-repo | Deferred |

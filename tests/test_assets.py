@@ -347,6 +347,14 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(record.read_bytes(), before)
             self.assertFalse((root / "local_tests").exists())
             self.assertFalse((root / ".pi").exists())
+            self.assertLessEqual(len(HELPER.read_text().splitlines()), 120)
+            expected_mods = (
+                "__init__.py", "errors.py", "validation.py", "markdown.py",
+                "claims.py", "templates.py", "store.py", "tasks.py",
+                "audit.py", "formatters.py", "cli.py",
+            )
+            for mod in expected_mods:
+                self.assertTrue((root / ".coworkers/tools/coord_lib" / mod).is_file(), mod)
 
     @unittest.skipUnless(os.name == "posix", "local POSIX helper")
     def test_scoped_snapshot_does_not_read_other_tasks_or_records(self):
