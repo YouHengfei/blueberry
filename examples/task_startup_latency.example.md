@@ -3,6 +3,7 @@
 ## Current state
 
 - Goal: Cut cold-start model load latency below 12s without regressing accuracy or corrupt-shard safety.
+- Mode: cowork
 - State: review
 - Stage: 02_verify
 - Planner: planner/agy-1
@@ -11,7 +12,7 @@
 - Next: planner/agy-1 — accept final verdict and run `coord.py close-task`
 - Workspace: /workspace/demo-serving-engine; branch feat/lazy-weight-loader; rev 8c41f2a
 - Records: .coworkers/tasks/startup_latency/README.md
-- Plan: inline below (small two-stage task; no separate stage file needed)
+- Plan: .coworkers/tasks/startup_latency/stages/02_verify.md
 
 ## Scope and acceptance
 

@@ -89,7 +89,11 @@ worktree**. When launching an agent directly inside a linked worktree:
    `info/exclude` block).
 3. **Optional pointer `COWORKERS.md`:** if agents start in the worktree, place a tiny
    local pointer `COWORKERS.md` naming the canonical `<main-repo>` root and workspace
-   record path—never an independent active task index.
+   record path—never an independent active task index. Use `coord.py status --task <id> --format text`
+   to print canonical board/stage paths directly from inside a linked worktree.
+4. **Shared Git stash hazard:** linked worktrees share `refs/stash` and `.git/config`. Avoid
+   `git stash` / `git stash pop` across concurrent worktrees (prefer local commits or
+   `git stash create` + `git stash apply <sha>`).
 
 ## Setup procedure
 
@@ -216,10 +220,13 @@ Installed copies change only through this explicit comparison and merge flow:
    v2 `.coworkers/state/`, and superseded `local-tests-cleaner` skill directories). If no
    installation exists or a legacy/v2 live board requires migration first, stop and ask.
    Never deploy `/task-cleaner` or the v3 router onto an unmigrated board layout.
-2. **Compare and classify:** diff each installed blueberry asset against source:
-   - *Identical:* keep unchanged.
-   - *Clean source update (unmodified local copy or marked router block):* propose update.
-   - *Local modifications, legacy Pi path migration, or `local-tests-cleaner` → `task-cleaner`
+2. **Compare and classify:** run `python3 .coworkers/tools/coord.py install-diff --source <blueberry-checkout> --format text`
+   (which uses optional `.coworkers/install-manifest.json` base hashes when present and
+   compares only the marked `AGENTS.md` router block) to classify each installed blueberry
+   asset against source:
+   - *Identical (`unchanged`):* keep unchanged.
+   - *Clean source update (`upstream_only` — unmodified local copy or marked router block):* propose update.
+   - *Local modifications (`local_only` / `both_modified`), legacy Pi path migration, or `local-tests-cleaner` → `task-cleaner`
      rename:* propose an additive merge (removing superseded `.pi/` or `local-tests-cleaner`
      copies only after approval so nothing loads twice).
 3. **Apply and record:** if upgrading from v2 during an approved paused-writer window,
@@ -227,8 +234,9 @@ Installed copies change only through this explicit comparison and merge flow:
    and run `coord.py migrate-layout --apply` (keep existing `local_tests/` paths in place
    by default unless `--move-local-tests` is explicitly approved). Preserve `COWORKERS.md`
    index entries, boards/claims, task records and unrelated harness files; update
-   `Setup provenance` with the new source revision and asset list; refresh `.gitignore` /
-   `info/exclude` entries.
+   `Setup provenance` with the new source revision and asset list (and optional
+   `.coworkers/install-manifest.json` recording per-file base SHA-256 and `pre_existed`
+   flags for byte-exact uninstall); refresh `.gitignore` / `info/exclude` entries.
 4. **Verify and report:** run the verification checks from [Step 4](#4-verify-and-report)
    and report applied, skipped and conflicting items with required reload commands (and
    advise starting a fresh session if the router or skills changed). Skip repeating the

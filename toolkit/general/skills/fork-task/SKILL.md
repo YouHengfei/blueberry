@@ -29,6 +29,7 @@ risky alternative, or follow-up bug) from an existing task without polluting the
      ```bash
      python3 .coworkers/tools/coord.py fork-task \
        --from <source_task> --task <new_task> --goal '<goal>' \
+       [--mode cowork|solo] [--workspace '<path>'] \
        --planner <role/session> --context '<distilled context>' [--copy-decisions]
      ```
    - Never modify `<source_task>/state.md`, its `README.md`, or transfer its active

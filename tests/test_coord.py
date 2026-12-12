@@ -858,6 +858,329 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(clean.returncode, 0, clean.stderr)
         self.assertNotIn("warnings", json.loads(clean.stdout))
 
+    def test_guarded_handoff_and_decide_cas_and_terminal_bypass_blocked(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("cas_task", "Guarded transitions", "planner/p1")
+        board = ".coworkers/tasks/cas_task/state.md"
+
+        first = self.cli(
+            "handoff", "--task", "cas_task", "--by", "planner/p1",
+            "--state", "running", "--stage", "01_impl",
+            "--next", "executor/e1 — run slice", "--msg", "Start 01_impl",
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        exec_rev = json.loads(first.stdout)["revision"]
+
+        # Planner replans and blocks.
+        replan = self.cli(
+            "handoff", "--task", "cas_task", "--by", "planner/p1",
+            "--expected", exec_rev, "--state", "blocked", "--stage", "02_replan",
+            "--next", "user — approve scope", "--blocker", "awaiting approval",
+            "--msg", "Paused 01_impl for scope approval",
+        )
+        self.assertEqual(replan.returncode, 0, replan.stderr)
+        board_before = (self.root / board).read_bytes()
+
+        # Stale executor guarded transition fails with code 3 and structured recovery details.
+        stale = self.cli(
+            "handoff", "--task", "cas_task", "--by", "executor/e1",
+            "--expected", exec_rev, "--state", "review", "--stage", "01_impl",
+            "--next", "planner/p1 — review 01_impl", "--msg", "Finished 01_impl",
+        )
+        self.assertEqual(stale.returncode, 3)
+        err = json.loads(stale.stderr)
+        self.assertEqual(err["code"], "stale_board_revision")
+        self.assertEqual(err["current_state"], "blocked")
+        self.assertEqual(err["current_stage"], "02_replan")
+        self.assertIn("Re-read state.md", err["hint"])
+        self.assertEqual((self.root / board).read_bytes(), board_before)
+
+        # Unguarded note-only handoff still succeeds without altering state/stage.
+        note = self.cli(
+            "handoff", "--task", "cas_task", "--by", "executor/e1",
+            "--msg", "Archived 01_impl evidence at runs/01/",
+        )
+        self.assertEqual(note.returncode, 0, note.stderr)
+        self.assertEqual(json.loads(note.stdout)["state"], "blocked")
+
+        # Terminal bypass via handoff/decide is refused (exit 2, code=use_close_task).
+        for cmd, st in (("handoff", "done"), ("decide", "cancelled")):
+            res = self.cli(cmd, "--task", "cas_task", "--by", "planner/p1", "--state", st, "--msg", "bypass")
+            self.assertEqual(res.returncode, 2)
+            self.assertEqual(json.loads(res.stderr)["code"], "use_close_task")
+
+    def test_msg_file_op_id_idempotency_and_role_updates(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        init = json.loads(self.cli("init-task", "--task", "ergo_task", "--goal", "CLI ergonomics", "--planner", "planner/p1").stdout)
+        rev = init["revision"]
+
+        # --msg-file preserves literal $VAR, backticks, and quotes.
+        msg_path = self.root / "msg.txt"
+        msg_path.write_text("Verified `$HOME` and \"quoted\" output | ok\n", encoding="utf-8")
+        ho = self.cli(
+            "handoff", "--task", "ergo_task", "--by", "planner/p1",
+            "--msg-file", str(msg_path), "--op-id", "op-001",
+            "--add-executor", "executor/codex-1", "--reviewer", "reviewer/claude-1",
+        )
+        self.assertEqual(ho.returncode, 0, ho.stderr)
+        ho_data = json.loads(ho.stdout)
+        self.assertIn("`$HOME`", ho_data["entry"])
+
+        # Replaying same --op-id with identical actor+msg is an idempotent no-op.
+        replay = self.cli(
+            "handoff", "--task", "ergo_task", "--by", "planner/p1",
+            "--msg-file", str(msg_path), "--op-id", "op-001",
+        )
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertTrue(json.loads(replay.stdout)["idempotent_replay"])
+
+        # Replaying same --op-id with different payload fails with exit 3.
+        conflict = self.cli(
+            "handoff", "--task", "ergo_task", "--by", "planner/p1",
+            "--msg", "Different message", "--op-id", "op-001",
+        )
+        self.assertEqual(conflict.returncode, 3)
+        self.assertEqual(json.loads(conflict.stderr)["code"], "op_id_conflict")
+
+        # Replacing existing Planner without --expected fails; with current --expected succeeds.
+        no_exp = self.cli(
+            "handoff", "--task", "ergo_task", "--by", "planner/p2",
+            "--planner", "planner/p2", "--msg", "Take over planner",
+        )
+        self.assertEqual(no_exp.returncode, 2)
+        self.assertEqual(json.loads(no_exp.stderr)["code"], "expected_revision_required")
+
+        cur_rev = ho_data["revision"]
+        takeover = self.cli(
+            "handoff", "--task", "ergo_task", "--by", "planner/p2",
+            "--expected", cur_rev, "--planner", "planner/p2",
+            "--remove-executor", "executor/codex-1", "--msg", "Approved takeover",
+        )
+        self.assertEqual(takeover.returncode, 0, takeover.stderr)
+        board = self.store.snapshot(".coworkers/tasks/ergo_task/state.md")["content"]
+        self.assertIn("- Planner: planner/p2", board)
+        self.assertIn("- Executors: (unassigned)", board)
+        self.assertIn("- Reviewer: reviewer/claude-1", board)
+
+        # Unified session identity accepts role/session on claim and gives grammar hint on invalid session.
+        ok_claim = self.cli(
+            "claim", "--task", "ergo_task", "--session", "executor/codex-1",
+            "--resource", "host/n0/device/0",
+        )
+        self.assertEqual(ok_claim.returncode, 0, ok_claim.stderr)
+        bad_claim = self.cli(
+            "claim", "--task", "ergo_task", "--session", "bad/role/id",
+            "--resource", "host/n0/device/1",
+        )
+        self.assertEqual(bad_claim.returncode, 2)
+        self.assertIn("<role>/<session>", bad_claim.stderr)
+
+    def test_close_task_and_claim_serialized_post_close_guards_and_idempotent_retry(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        # Probe 4 regression: unrelated table mentioning `| api_audit |` must not skip active index insertion.
+        snap = self.store.snapshot("COWORKERS.md")
+        extra_tbl = "\n| Module | Owner |\n|---|---|\n| api_audit | sec |\n\n## Roles"
+        self.store.update("COWORKERS.md", snap["revision"], snap["content"].replace("## Roles", extra_tbl, 1))
+        self.assertEqual(self.cli("init-task", "--task", "api_audit", "--goal", "Audit API", "--planner", "planner/p1").returncode, 0)
+        self.assertTrue(coord._section_has_table_task(self.store.snapshot("COWORKERS.md")["content"], "## Active task index", "api_audit"))
+
+        # Multi-process concurrent close-task vs claim: never both succeed.
+        for trial in range(2):
+            tid = f"race_{trial}"
+            self.store.init_task(tid, "Race check", "planner/p1")
+            board = f".coworkers/tasks/{tid}/state.md"
+            with self.store.lock(board):
+                p_close = subprocess.Popen(
+                    [sys.executable, str(HELPER), "--root", str(self.root), "close-task",
+                     "--task", tid, "--by", "planner/p1", "--verdict", "All green"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                p_claim = subprocess.Popen(
+                    [sys.executable, str(HELPER), "--root", str(self.root), "claim",
+                     "--task", tid, "--session", "executor/e1", "--resource", f"host/n0/device/{trial}"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                time.sleep(0.1)
+            p_close.communicate(timeout=10)
+            p_claim.communicate(timeout=10)
+            self.assertEqual(sorted([p_close.returncode, p_claim.returncode]), [0, 3])
+            if p_close.returncode == 0:
+                self.assertFalse(any(c["task"] == tid for c in self.claims()))
+
+        # Post-close ordinary claim & handoff fail (exit 3); --maintenance & --reopen work cleanly.
+        self.store.init_task("closed_guard", "Post close test", "planner/p1")
+        self.assertEqual(self.cli("close-task", "--task", "closed_guard", "--by", "planner/p1", "--verdict", "Done").returncode, 0)
+        self.assertEqual(
+            self.cli("claim", "--task", "closed_guard", "--session", "executor/e1", "--resource", "host/n0/device/5").returncode,
+            3,
+        )
+        self.assertEqual(
+            self.cli("handoff", "--task", "closed_guard", "--by", "executor/e1", "--state", "running", "--msg", "Late").returncode,
+            3,
+        )
+        maint_claim = self.cli(
+            "claim", "--task", "closed_guard", "--session", "executor/cleaner",
+            "--resource", "workspace/main/scratch/closed_guard", "--maintenance",
+        )
+        self.assertEqual(maint_claim.returncode, 0, maint_claim.stderr)
+        maint_id = json.loads(maint_claim.stdout)["claim"]
+        self.assertEqual(
+            self.cli("handoff", "--task", "closed_guard", "--by", "executor/cleaner", "--maintenance", "--msg", "Cleaned scratch").returncode,
+            0,
+        )
+        self.assertEqual(
+            self.cli("release", "--task", "closed_guard", "--session", "executor/cleaner", "--claim", maint_id).returncode,
+            0,
+        )
+        reopen = self.cli(
+            "handoff", "--task", "closed_guard", "--by", "planner/p1",
+            "--reopen", "--state", "running", "--next", "planner/p1 — follow-up", "--msg", "User approved reopen",
+        )
+        self.assertEqual(reopen.returncode, 0, reopen.stderr)
+        self.assertTrue(coord._section_has_table_task(self.store.snapshot("COWORKERS.md")["content"], "## Active task index", "closed_guard"))
+
+        # Partial close timeout detected by check; retrying close-task is idempotent (1 closure entry).
+        self.store.init_task("partial_retry", "Partial close", "planner/p1")
+        with self.store.lock("COWORKERS.md"):
+            mid = self.cli("--timeout", "0.02", "close-task", "--task", "partial_retry", "--by", "planner/p1", "--verdict", "OK")
+        self.assertEqual(mid.returncode, 4)
+        chk_bad = self.cli("check", "--task", "partial_retry")
+        self.assertEqual(chk_bad.returncode, 2)
+        retry = self.cli("close-task", "--task", "partial_retry", "--by", "planner/p1", "--verdict", "OK")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertTrue(json.loads(retry.stdout).get("idempotent_retry"))
+        board_final = self.store.snapshot(".coworkers/tasks/partial_retry/state.md")["content"]
+        self.assertEqual(board_final.count("closed (done): OK"), 1)
+        self.assertEqual(self.cli("check", "--task", "partial_retry").returncode, 0)
+
+    def test_scoped_task_status_worktree_paths_fault_isolation_and_attention(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("alpha_scoped", "Target task", "planner/p1")
+        self.store.init_task("beta_sibling", "Sibling task", "planner/other")
+        self.store.record_entry(
+            "beta_sibling", "handoff", "planner/other", "Blocked",
+            state="blocked", next_action="planner/other — SECRET_SIBLING_NEXT",
+            blocker="SECRET_SIBLING_BLOCKER",
+        )
+        self.store.change_claim("claim", "beta_sibling", "executor/other", ("host/n0/device/9",), job="SECRET_SIBLING_JOB")
+
+        # Corrupt a closed sibling board; scoped status --task AND global status must not crash.
+        self.store.init_task("corrupt_closed", "Old task", "planner/old")
+        self.store.close_task("corrupt_closed", "planner/old", "Done")
+        (self.root / ".coworkers/tasks/corrupt_closed/state.md").write_bytes(b"\xff\xfecorrupt")
+
+        # Advance alpha_scoped to numbered stage 02_missing while only 01_old.md exists.
+        (self.root / ".coworkers/tasks/alpha_scoped/stages/01_old.md").write_text("# 01\n")
+        adv = self.cli(
+            "handoff", "--task", "alpha_scoped", "--by", "planner/p1",
+            "--stage", "02_missing", "--next", "planner/p1 — review plan",
+            "--msg", "Moved to 02_missing", "--print-prompt",
+        )
+        adv_data = json.loads(adv.stdout)
+        self.assertTrue(any("02_missing.md" in w for w in adv_data.get("warnings", [])))
+        self.assertIn("stages/02_missing.md", adv_data["pickup_prompt"])
+        self.assertIn("rev=", adv_data["pickup_prompt"])
+
+        # Scoped status --task reads zero sibling boards and leaks zero sibling markers.
+        st_txt = self.cli("status", "--task", "alpha_scoped", "--role", "executor", "--format", "text")
+        self.assertEqual(st_txt.returncode, 0, st_txt.stderr)
+        for secret in ("SECRET_SIBLING_NEXT", "SECRET_SIBLING_BLOCKER", "SECRET_SIBLING_JOB"):
+            self.assertNotIn(secret, st_txt.stdout)
+        self.assertIn(str(self.root / ".coworkers/tasks/alpha_scoped/state.md"), st_txt.stdout)
+        self.assertIn("02_missing.md [MISSING]", st_txt.stdout)
+        self.assertIn("You are not the Next owner", st_txt.stdout)
+        self.assertIn("plan incomplete: acceptance check still contains template placeholder", st_txt.stdout)
+
+        # Global status degrades gracefully on corrupt sibling and --attention filters properly.
+        g_txt = self.cli("status", "--format", "text")
+        self.assertEqual(g_txt.returncode, 0, g_txt.stderr)
+        self.assertIn("corrupt_closed [UNREADABLE:", g_txt.stdout)
+        attn = json.loads(self.cli("status", "--attention").stdout)
+        attn_ids = [t["task"] for t in attn["tasks"]]
+        self.assertIn("beta_sibling", attn_ids)
+        self.assertNotIn("alpha_scoped", attn_ids)
+        self.assertEqual(len(attn.get("unreadable_tasks", [])), 1)
+
+        # 3-round ping-pong warning between two non-planner actors.
+        for actor, msg in (
+            ("executor/a", "round 1"), ("reviewer/b", "round 1 back"),
+            ("executor/a", "round 2"), ("reviewer/b", "round 2 back"),
+        ):
+            pp = self.cli("handoff", "--task", "alpha_scoped", "--by", actor, "--msg", msg)
+            self.assertEqual(pp.returncode, 0, pp.stderr)
+        self.assertTrue(any("ping-pong" in w for w in json.loads(pp.stdout).get("warnings", [])))
+
+    def test_check_links_and_install_diff_three_way(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("link_task", "Link lint test", "planner/p1")
+        readme = self.root / ".coworkers/tasks/link_task/README.md"
+        (self.root / ".coworkers/tasks/link_task/runs/keep.log").write_text("ok\n")
+        readme.write_text(
+            "# link_task\n\n"
+            "[ok](runs/keep.log)\n"
+            "[removed_ok](runs/deleted.log)\n"
+            "```md\n[ignored_in_fence](runs/does_not_exist.log)\n```\n"
+            "Inline `[ignored_inline](/tmp/nope.log)`.\n\n"
+            "## Evidence manifest\n\n"
+            "| Artifact | Retained or removed | Provenance | Purpose |\n"
+            "|---|---|---|---|\n"
+            "| `runs/deleted.log` | Removed | old | scratch |\n"
+        )
+        self.assertEqual(self.cli("check", "--task", "link_task", "--links").returncode, 0)
+
+        # Add a real broken link and a /tmp link outside code -> check --links fails (exit 2).
+        readme.write_text(readme.read_text() + "\n[broken](runs/missing.log)\n[tmp](/tmp/ephemeral.log)\n")
+        bad_chk = self.cli("check", "--task", "link_task", "--links")
+        self.assertEqual(bad_chk.returncode, 2)
+        issues = json.loads(bad_chk.stdout)["issues"]
+        self.assertTrue(any("missing.log" in i for i in issues), issues)
+        self.assertTrue(any("/tmp/ephemeral.log" in i for i in issues), issues)
+
+        # 3-way install-diff against a synthetic upstream source + base manifest.
+        src = self.root / "upstream_bb"
+        (src / "toolkit/general/system-prompts").mkdir(parents=True)
+        (src / "toolkit/general/tools").mkdir(parents=True)
+        (src / "toolkit/general/skills/fork-task").mkdir(parents=True)
+        (src / "toolkit/general/system-prompts/project.md").write_text("router v1\n")
+        (src / "toolkit/general/tools/README.md").write_text("tools v2\n")
+        (src / "toolkit/general/skills/fork-task/SKILL.md").write_text("fork v2\n")
+
+        (self.root / "AGENTS.md").write_text(
+            "# My project custom rules\n\n"
+            "<!-- blueberry:router:start -->\nrouter v1\n<!-- blueberry:router:end -->\n"
+        )
+        (self.root / ".coworkers/tools").mkdir(parents=True, exist_ok=True)
+        (self.root / ".coworkers/tools/README.md").write_text("tools v1\n")
+        (self.root / ".agents/skills/fork-task").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/skills/fork-task/SKILL.md").write_text("fork local edit\n")
+
+        def sha(s):
+            return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+        manifest = {
+            "schema_version": 1,
+            "files": {
+                "AGENTS.md": {"source": "toolkit/general/system-prompts/project.md", "sha256": sha("router v1\n"), "marker_block": "blueberry:router"},
+                ".coworkers/tools/README.md": {"source": "toolkit/general/tools/README.md", "sha256": sha("tools v1\n")},
+                ".agents/skills/fork-task/SKILL.md": {"source": "toolkit/general/skills/fork-task/SKILL.md", "sha256": sha("fork v1\n")},
+                ".coworkers/WORKFLOW.md": {"source": "toolkit/general/WORKFLOW.md", "sha256": sha("wf v1\n")},
+            },
+        }
+        (self.root / ".coworkers/install-manifest.json").write_text(json.dumps(manifest))
+        diff = self.cli("install-diff", "--source", str(src))
+        self.assertEqual(diff.returncode, 0, diff.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(diff.stdout)["files"]}
+        self.assertEqual(by_path["AGENTS.md"], "unchanged")
+        self.assertEqual(by_path[".coworkers/tools/README.md"], "upstream_only")
+        self.assertEqual(by_path[".agents/skills/fork-task/SKILL.md"], "both_modified")
+        self.assertEqual(by_path[".coworkers/WORKFLOW.md"], "missing_local")
+
 
 if __name__ == "__main__":
     unittest.main()

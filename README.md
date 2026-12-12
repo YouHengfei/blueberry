@@ -69,7 +69,7 @@ targeted on-demand reads** and verifies payload assembly mechanically in
 
 | Benchmark / Check | Verified Result | Why It Keeps Cost Low & Context Clean |
 |---|---|---|
-| **Always-on router (`AGENTS.md`)** | **`108` words** (static cap `≤110` words; **`+122`–`+150` words** system-prompt delta in captured Pi `1.6.x` requests) | Near-zero per-turn prompt overhead; preserves prompt-cache prefixes |
+| **Always-on router (`AGENTS.md`)** | **`110` words** (static cap `≤110` words; **`+122`–`+150` words** system-prompt delta in captured Pi `1.6.x` requests) | Near-zero per-turn prompt overhead; preserves prompt-cache prefixes |
 | **`general_no_task` (Tier A)** | **PASS (`0` leaks)** | General coding questions load **zero** task boards, workflow manuals, or `runs/` logs |
 | **`task_isolation_alpha` (Tier A)** | **PASS (`0` leaks)** | Selecting Task A loads `tasks/A/state.md` + active stage; sibling Task B, inactive stages, and `runs/` logs stay completely out |
 | **`evidence_scoping` & `shared_and_record` (Tier A)** | **PASS (surgical on-demand read)** | Debugging a specific `runs/` log or checking `shared/README.md` pulls in **only** that target file—never blind spots, never bulk directory dumps |

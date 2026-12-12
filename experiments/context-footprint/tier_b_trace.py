@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 READ_TOOLS = {"read", "read_file", "view_file", "view_file_outline", "view_code_item"}
+SEARCH_TOOLS = {"grep", "grep_search", "find_by_name", "glob", "list_dir", "ls"}
 WRITE_TOOLS = {
     "write", "edit", "write_file", "write_to_file", "edit_file",
     "replace_file_content", "multi_replace_file_content", "multiedit",
@@ -34,7 +35,8 @@ def normalize_path(raw_path, workspace_root):
 def _extract_path_arg(args):
     if not isinstance(args, dict):
         return ""
-    for key in ("path", "Path", "file_path", "TargetFile", "AbsolutePath", "file"):
+    for key in ("path", "Path", "file_path", "TargetFile", "AbsolutePath", "file",
+                "SearchPath", "DirectoryPath", "SearchDirectory", "pattern"):
         val = args.get(key)
         if isinstance(val, str) and val.strip():
             return val
@@ -59,6 +61,10 @@ def _record_tool(trace, name, args, workspace_root):
         kind = "read"
         if path and path not in trace["files_read"]:
             trace["files_read"].append(path)
+    elif low in SEARCH_TOOLS:
+        kind = "search"
+        if path and path not in trace["searches"]:
+            trace["searches"].append(path)
     elif low in WRITE_TOOLS:
         kind = "write"
         if path and path not in trace["files_written"]:
@@ -99,6 +105,7 @@ def _empty_trace(harness):
     return {
         "harness": harness,
         "files_read": [],
+        "searches": [],
         "files_written": [],
         "commands_run": [],
         "tool_calls": [],
@@ -228,3 +235,16 @@ def shell_mentions_path(commands, rel_path):
     """True when any executed shell command references rel_path (e.g., via cat/sed/head)."""
     needle = re.escape(rel_path)
     return any(re.search(rf"(?:^|[\s'\"/]){needle}(?:$|[\s'\"])", cmd) for cmd in commands)
+
+
+def shell_scans_forbidden_tree(commands, forbidden_prefixes):
+    """True when a shell command uses globs/grep/find/ls/cat over a forbidden directory tree."""
+    scan_verbs = re.compile(r"\b(?:cat|head|tail|sed|awk|rg|grep|egrep|fgrep|find|ls|tree|python3?)\b")
+    for cmd in commands:
+        if not scan_verbs.search(cmd):
+            continue
+        for prefix in forbidden_prefixes:
+            base = prefix.rstrip("/")
+            if re.search(rf"(?:^|[\s'\"/]){re.escape(base)}(?:$|[\s'\"/*?])", cmd):
+                return True
+    return False
