@@ -48,6 +48,8 @@ class BlueUILauncherTests(unittest.TestCase):
         self.assertTrue(os.access(LAUNCHER, os.X_OK), "bin/blue-ui must be executable")
         for rel in (
             "nvim/init.lua",
+            "nvim/lua/plugins.lua",
+            "nvim/lazy-lock.json",
             "nvim/lua/blue/init.lua",
             "nvim/lua/blue/coord.lua",
             "nvim/lua/blue/sidebar.lua",
@@ -55,6 +57,11 @@ class BlueUILauncherTests(unittest.TestCase):
             "nvim/lua/blue/health.lua",
         ):
             self.assertTrue((ROOT / rel).is_file(), rel)
+
+        lock = json.loads((ROOT / "nvim/lazy-lock.json").read_text(encoding="utf-8"))
+        for plugin in ("lazy.nvim", "render-markdown.nvim", "diffview.nvim", "mini.pick", "nvim-treesitter"):
+            self.assertIn(plugin, lock)
+            self.assertTrue(lock[plugin].get("commit"), f"{plugin} missing pinned commit")
 
     def test_help_flag_and_missing_nvim_error(self):
         help_res = subprocess.run([str(LAUNCHER), "--help"], capture_output=True, text=True, timeout=5)

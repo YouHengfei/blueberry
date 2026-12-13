@@ -168,7 +168,11 @@ if (( DO_SYNC == 1 )); then
     exit 0
   fi
   export BLUE_SYNC="1"
-  exec nvim --headless -u "$NVIM_INIT" "+Lazy! restore" "+qa"
+  if [[ -f "$BLUE_REPO_DIR/nvim/lazy-lock.json" ]]; then
+    exec nvim --headless -u "$NVIM_INIT" "+Lazy! restore" "+qa"
+  else
+    exec nvim --headless -u "$NVIM_INIT" "+Lazy! sync" "+qa"
+  fi
 fi
 
 NVIM_ARGS=(-u "$NVIM_INIT")

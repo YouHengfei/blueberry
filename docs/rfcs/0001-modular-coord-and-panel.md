@@ -213,5 +213,5 @@ bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"
 | **Stage 1** | Refactor `coord.py` (`2,089` → `101` lines) + 11 `coord_lib/*.py` modules + `install-diff` & tests (`8d8d696`) | Implemented, verified (`78/78`) & pushed |
 | **Stage 2 Prep** | Emit `"schema_version": 1`, `"workspace"`, and `"board_revision"` in `coord.py status` JSON + tests | Implemented & verified (`79/79`) |
 | **Stage 2A** | `bin/blue-ui` + `nvim/` pure-Lua core (`init`, `coord`, `sidebar`, `watch`, `health`) — no-`tmux` & `tmux >= 3.2`, offline-safe + headless tests | Implemented & verified (local on `feat/v0.2-modular-coord-and-panel`) |
-| **Stage 2B** | Pinned minimal plugin layer (`lazy-lock.json`: `render-markdown.nvim`, `diffview.nvim`, `mini.pick`, minimal `nvim-treesitter`) + docs | Planned (pending RFC review) |
+| **Stage 2B** | Pinned minimal plugin layer (`lazy-lock.json`: `render-markdown.nvim`, `diffview.nvim`, `mini.pick`, `nvim-treesitter`) | Implemented & verified (local on `feat/v0.2-modular-coord-and-panel`) |
 | **Stage 3** | CLI power tools (`worktree`/`exec`/`doctor`), push hooks, standalone WebUI + watcher daemon | Deferred |
