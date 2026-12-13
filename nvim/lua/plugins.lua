@@ -61,7 +61,8 @@ function M.setup(repo_nvim_dir)
       "sindrets/diffview.nvim",
       cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
       opts = {
-        use_icons = not use_ascii,
+        use_icons = false,
+        enhanced_diff_hl = true,
       },
     },
     {

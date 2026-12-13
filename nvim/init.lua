@@ -29,6 +29,7 @@ vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
 vim.opt.showtabline = 2
 vim.opt.laststatus = 3
+vim.opt.swapfile = false
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
 if colorterm == "truecolor" or colorterm == "24bit" then
@@ -80,10 +81,21 @@ local function apply_dark_palette()
     RenderMarkdownTableHead = { fg = "#89b4fa", ctermfg = 111, bold = true, cterm = { bold = true } },
     RenderMarkdownTableRow = { fg = "#a9b1d6", ctermfg = 250 },
     RenderMarkdownTableFill = { bg = "NONE", ctermbg = "NONE" },
-    DiffAdd = { fg = "#9ece6a", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, cterm = {} },
-    DiffChange = { fg = "#c0caf5", bg = "#1f2638", ctermfg = 252, ctermbg = 236, cterm = {} },
-    DiffDelete = { fg = "#f7768e", bg = "#2d1f26", ctermfg = 210, ctermbg = 52, cterm = {} },
-    DiffText = { fg = "#7dcfff", bg = "#293954", ctermfg = 117, ctermbg = 24, bold = true, cterm = { bold = true } },
+    DiffAdd = { bg = "#1e3328", ctermbg = 22, cterm = {} },
+    DiffChange = { bg = "#1f2a40", ctermbg = 236, cterm = {} },
+    DiffDelete = { bg = "#381f28", ctermbg = 52, cterm = {} },
+    DiffText = { bg = "#2f4a73", ctermbg = 24, bold = true, cterm = { bold = true } },
+    diffAdded = { fg = "#9ece6a", bg = "#1e3328", ctermfg = 114, ctermbg = 22, cterm = {} },
+    diffRemoved = { fg = "#f7768e", bg = "#381f28", ctermfg = 210, ctermbg = 52, cterm = {} },
+    diffChanged = { fg = "#7dcfff", bg = "#1f2a40", ctermfg = 117, ctermbg = 236, cterm = {} },
+    diffFile = { fg = "#7aa2f7", ctermfg = 111, bold = true, cterm = { bold = true } },
+    diffNewFile = { fg = "#9ece6a", ctermfg = 114, bold = true, cterm = { bold = true } },
+    diffOldFile = { fg = "#f7768e", ctermfg = 210, bold = true, cterm = { bold = true } },
+    diffLine = { fg = "#bb9af7", ctermfg = 141, bold = true, cterm = { bold = true } },
+    diffSubname = { fg = "#7dcfff", ctermfg = 117 },
+    ["@diff.plus"] = { fg = "#9ece6a", bg = "#1e3328", ctermfg = 114, ctermbg = 22 },
+    ["@diff.minus"] = { fg = "#f7768e", bg = "#381f28", ctermfg = 210, ctermbg = 52 },
+    ["@diff.delta"] = { fg = "#7dcfff", bg = "#1f2a40", ctermfg = 117, ctermbg = 236 },
   }
   for name, spec in pairs(palette) do
     vim.api.nvim_set_hl(0, name, spec)
@@ -98,7 +110,7 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "UIEnter" }, {
 })
 vim.api.nvim_create_autocmd("FileType", {
   group = theme_group,
-  pattern = "markdown",
+  pattern = { "markdown", "diff", "DiffviewFiles" },
   callback = function()
     vim.schedule(apply_dark_palette)
   end,
@@ -285,6 +297,12 @@ local function decorate_board_buffer(buf)
 end
 
 local protect_group = vim.api.nvim_create_augroup("BlueProtectState", { clear = true })
+vim.api.nvim_create_autocmd("SwapExists", {
+  group = protect_group,
+  callback = function()
+    vim.v.swapchoice = "e"
+  end,
+})
 vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
   group = protect_group,
   callback = function(ev)

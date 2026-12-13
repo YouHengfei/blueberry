@@ -23,6 +23,7 @@ local ui = {
   attention_only = false,
   spaces_expanded = true,
   expanded_tasks = {},
+  expanded_stages = {},
   closed_expanded = false,
   claims_expanded = false,
   line_map = {},
@@ -313,22 +314,31 @@ function M.build_render(data, ui_state, width)
             })
           end
           if #stages > 0 then
+            local st_map = ui_state.expanded_stages or {}
+            local stages_exp = st_map[t.task]
+            if stages_exp == nil then
+              stages_exp = true
+            end
             local br = ws.is_worktree and tee or ell
-            push("    " .. br .. " stages/", "BlueMuted")
-            local active_stage = vim.trim((t.stage or ""):gsub("`", "")):gsub("%.md$", "")
-            for s_idx, fname in ipairs(stages) do
-              local stem = fname:gsub("%.md$", "")
-              local is_active = (active_stage ~= "" and stem == active_stage)
-              local s_br = (s_idx < #stages) and tee or ell
-              local lead = is_active and (ic.dot .. " ") or ""
-              local fpfx = "      " .. s_br .. " " .. lead
-              local flabel = truncate(stem, math.max(6, width - vim.fn.strdisplaywidth(fpfx)))
-              push(fpfx .. flabel, is_active and "BlueStageValue" or "BlueMuted", {
-                kind = "file",
-                task = t,
-                path = tdir .. "/stages/" .. fname,
-                label = fname,
-              })
+            local st_ic = stages_exp and ic.down or ic.right
+            local st_label = stages_exp and (st_ic .. " stages/") or string.format("%s stages/ (%d)", st_ic, #stages)
+            push("    " .. br .. " " .. st_label, "BlueMuted", { kind = "toggle_stages", task = t })
+            if stages_exp then
+              local active_stage = vim.trim((t.stage or ""):gsub("`", "")):gsub("%.md$", "")
+              for s_idx, fname in ipairs(stages) do
+                local stem = fname:gsub("%.md$", "")
+                local is_active = (active_stage ~= "" and stem == active_stage)
+                local s_br = (s_idx < #stages) and tee or ell
+                local lead = is_active and (ic.dot .. " ") or ""
+                local fpfx = "      " .. s_br .. " " .. lead
+                local flabel = truncate(stem, math.max(6, width - vim.fn.strdisplaywidth(fpfx)))
+                push(fpfx .. flabel, is_active and "BlueStageValue" or "BlueMuted", {
+                  kind = "file",
+                  task = t,
+                  path = tdir .. "/stages/" .. fname,
+                  label = fname,
+                })
+              end
             end
           end
           if ws.is_worktree then
@@ -529,7 +539,14 @@ local function open_in_right_pane(filepath, tail_log, focus_right)
   end
   local rwin = ensure_right_win()
   vim.api.nvim_set_current_win(rwin)
-  vim.cmd("silent edit " .. vim.fn.fnameescape(filepath))
+  local ok_edit, err_edit = pcall(vim.cmd, "silent noswapfile edit " .. vim.fn.fnameescape(filepath))
+  if not ok_edit then
+    vim.notify("blue: could not open " .. tostring(filepath) .. ": " .. tostring(err_edit), vim.log.levels.WARN)
+    if not focus_right and ui.win and vim.api.nvim_win_is_valid(ui.win) then
+      vim.api.nvim_set_current_win(ui.win)
+    end
+    return
+  end
   apply_right_winbar(rwin)
   if tail_log then
     local buf = vim.api.nvim_get_current_buf()
@@ -1170,6 +1187,14 @@ local function activate_cursor_item(focus_right)
     ui.spaces_expanded = not ui.spaces_expanded
     M.render()
     return
+  elseif item.kind == "toggle_stages" and item.task then
+    local cur_st = ui.expanded_stages[item.task.task]
+    if cur_st == nil then
+      cur_st = true
+    end
+    ui.expanded_stages[item.task.task] = not cur_st
+    M.render()
+    return
   elseif item.kind == "toggle_closed" then
     ui.closed_expanded = not ui.closed_expanded
     M.render()
@@ -1229,7 +1254,7 @@ function M.open_help()
     "  Click (1x)      Select & preview task, toggle section, or open palette",
     "  Double-click    Open task & focus right pane (or release claim)",
     "  1 / 2 / 3       Switch mode: [Board] / [Files] / [Changes] (<Space>1/2/3 globally)",
-    "  o               Expand / collapse task stage sub-tree under SPACES / TASKS",
+    "  o / <Space>     Fold / unfold task, stages/, SPACES, Closed, or CLAIMS",
     "  s               Open active stage plan (or task README.md)",
     "  l               Toggle bottom ~25% runs/*.log auto-tail split",
     "  d / <Space>d    Toggle [Changes] (Diffview or read-only diff buffer)",
@@ -1330,9 +1355,28 @@ local function bind_keymaps(buf)
   vim.keymap.set("n", "2", function() M.switch_mode("files") end, opts)
   vim.keymap.set("n", "3", function() M.switch_mode("changes") end, opts)
 
-  vim.keymap.set("n", "o", function()
+  local function toggle_fold_under_cursor()
     local item = item_under_cursor()
-    if item and (item.kind == "space_task" or item.kind == "task") and item.task then
+    if not item then
+      return
+    end
+    if item.kind == "toggle_spaces" then
+      ui.spaces_expanded = not ui.spaces_expanded
+      M.render()
+    elseif item.kind == "toggle_stages" and item.task then
+      local cur_st = ui.expanded_stages[item.task.task]
+      if cur_st == nil then
+        cur_st = true
+      end
+      ui.expanded_stages[item.task.task] = not cur_st
+      M.render()
+    elseif item.kind == "toggle_closed" then
+      ui.closed_expanded = not ui.closed_expanded
+      M.render()
+    elseif item.kind == "toggle_claims" then
+      ui.claims_expanded = not ui.claims_expanded
+      M.render()
+    elseif (item.kind == "space_task" or item.kind == "task") and item.task then
       local cur_exp = ui.expanded_tasks[item.task.task]
       if cur_exp == nil then
         cur_exp = (ui.selected_task == item.task.task)
@@ -1340,7 +1384,10 @@ local function bind_keymaps(buf)
       ui.expanded_tasks[item.task.task] = not cur_exp
       M.render()
     end
-  end, opts)
+  end
+
+  vim.keymap.set("n", "o", toggle_fold_under_cursor, opts)
+  vim.keymap.set("n", "<Space>", toggle_fold_under_cursor, opts)
 
   vim.keymap.set("n", "s", function()
     local item = item_under_cursor()

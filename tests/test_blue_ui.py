@@ -317,8 +317,9 @@ end, 20)
 assert(ok_wait, "sidebar did not finish initial load")
 
 local st = sidebar.get_state()
--- Global statusline, Closed collapsed by default, active-only tab scoping
+-- Global statusline, no swapfiles, Closed collapsed by default, active-only tab scoping
 assert(vim.o.laststatus == 3, "laststatus must be 3 (single global bottom bar)")
+assert(vim.o.swapfile == false, "swapfile must be disabled globally to prevent E325")
 assert(st.closed_expanded == false, "Closed section must start collapsed by default")
 local init_tabs = chrome.get_open_tabs()
 local tab_set = {{}}
@@ -387,6 +388,11 @@ for _, grp in ipairs({{ "BlueMuted", "BlueClosed", "BlueAge" }}) do
   local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
   assert(hl.ctermfg and hl.ctermfg >= 245, grp .. " muted contrast too dim: " .. tostring(hl.ctermfg))
 end
+for _, grp in ipairs({{ "DiffAdd", "DiffDelete", "diffAdded", "diffRemoved" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(hl.bg ~= nil and hl.ctermbg ~= nil, grp .. " must define dark diff background")
+  assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
+end
 
 -- Top bar tabline & right-pane winbar & unified palette items
 local tl = chrome.tabline()
@@ -425,6 +431,26 @@ assert(st.log_win and vim.api.nvim_win_is_valid(st.log_win), "log_win should be 
 assert(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(st.log_win)):match("/runs/01/test%.log$"), "log split should open newest run log")
 assert(sidebar.toggle_log_split() == false, "second toggle_log_split should close log split")
 assert(st.log_win == nil, "log_win should be cleared")
+
+-- Folding & unfolding stages/ hides and reveals stage files cleanly
+local toggle_st_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "toggle_stages" and item.task and item.task.task == "api_refactor" then
+    toggle_st_line = lnum
+    break
+  end
+end
+assert(toggle_st_line ~= nil, "stages/ header must be foldable (kind=toggle_stages)")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+local has_stage_after_fold = false
+for _, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "01_plan.md" then has_stage_after_fold = true end
+end
+assert(not has_stage_after_fold, "folding stages/ must hide 01_plan.md")
+vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
 
 -- Clicking/opening stage file node under SPACES / TASKS opens stages/01_plan.md
 local stage_line = nil
