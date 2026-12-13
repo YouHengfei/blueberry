@@ -1426,6 +1426,7 @@ function M.open_help()
     "  1 / 2 / 3       Switch mode: [Board] / [Files] / [Changes] (<Space>1/2/3 globally)",
     "  o / za / ← / →  Fold / unfold task, stages/, SPACES, Closed, CLAIMS, or Diffview folders",
     "  <CR> (Diffview) Open diff & focus code pane (<C-u>/<C-d> scroll, <Esc>/<Tab> back to list)",
+    "  v / b (Diffview) Toggle single-pane/side-by-side layout / toggle Diffview file panel",
     "  s               Open active stage plan (or task README.md)",
     "  l               Toggle bottom ~25% runs/*.log auto-tail split",
     "  d / <Space>d    Toggle [Changes] (smart auto-scope: working/unpushed/branch/history)",

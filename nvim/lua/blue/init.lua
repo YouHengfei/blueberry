@@ -289,10 +289,21 @@ function M.setup(opts)
   vim.keymap.set("n", "<C-q>", sidebar.quit_all, { silent = true, desc = "Blue: Quit cockpit" })
   vim.keymap.set("n", "<leader>w", function()
     local next_wrap = not vim.wo.wrap
-    vim.wo.wrap = next_wrap
-    if next_wrap then
-      vim.wo.linebreak = true
-      vim.wo.breakindent = true
+    if vim.wo.diff then
+      for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
+          vim.wo[w].wrap = next_wrap
+          if next_wrap then
+            vim.wo[w].linebreak = true
+          end
+        end
+      end
+    else
+      vim.wo.wrap = next_wrap
+      if next_wrap then
+        vim.wo.linebreak = true
+        vim.wo.breakindent = true
+      end
     end
     vim.notify("blue: " .. (next_wrap and "[WRAP ON]" or "[WRAP OFF]"), vim.log.levels.INFO)
   end, { silent = true, desc = "Blue: Toggle line wrap" })

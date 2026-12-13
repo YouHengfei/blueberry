@@ -23,7 +23,11 @@ vim.opt.signcolumn = "yes"
 vim.opt.wrap = false
 vim.opt.hidden = true
 vim.opt.autoread = true
-vim.opt.fillchars = { eob = " ", vert = "│" }
+vim.opt.fillchars = {
+  eob = " ",
+  vert = "│",
+  diff = (vim.env.BLUE_ASCII == "1") and " " or "╱",
+}
 vim.opt.scrolloff = 3
 vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
@@ -89,10 +93,11 @@ local function apply_dark_palette()
     RenderMarkdownTableHead = { fg = "#89b4fa", ctermfg = 111, bold = true, cterm = { bold = true } },
     RenderMarkdownTableRow = { fg = "#a9b1d6", ctermfg = 250 },
     RenderMarkdownTableFill = { bg = "NONE", ctermbg = "NONE" },
-    DiffAdd = { bg = "#1e3328", ctermbg = 22, cterm = {} },
-    DiffChange = { bg = "#1f2a40", ctermbg = 236, cterm = {} },
-    DiffDelete = { bg = "#381f28", ctermbg = 52, cterm = {} },
-    DiffText = { bg = "#2f4a73", ctermbg = 24, bold = true, cterm = { bold = true } },
+    DiffAdd = { bg = "#1a2f23", ctermbg = 22, cterm = {} },
+    DiffChange = { bg = "#1c2838", ctermbg = 236, cterm = {} },
+    DiffDelete = { bg = "#331c20", ctermbg = 52, cterm = {} },
+    DiffText = { bg = "#2b4263", ctermbg = 24, bold = true, cterm = { bold = true } },
+    DiffviewDiffDeleteDim = { fg = "#2a2f3a", bg = "NONE", ctermfg = 238, ctermbg = "NONE", cterm = {} },
     diffAdded = { fg = "#9ece6a", bg = "#1e3328", ctermfg = 114, ctermbg = 22, cterm = {} },
     diffRemoved = { fg = "#f7768e", bg = "#381f28", ctermfg = 210, ctermbg = 52, cterm = {} },
     diffChanged = { fg = "#7dcfff", bg = "#1f2a40", ctermfg = 117, ctermbg = 236, cterm = {} },
@@ -209,7 +214,7 @@ local function is_diff_win_or_buf(buf, win)
   return false
 end
 
-local function apply_diff_window_opts(win)
+local function apply_diff_window_opts(win, buf)
   if not win or not vim.api.nvim_win_is_valid(win) then
     return
   end
@@ -217,12 +222,26 @@ local function apply_diff_window_opts(win)
   if cfg.relative ~= "" then
     return
   end
-  vim.wo[win].wrap = true
-  vim.wo[win].linebreak = true
+  buf = buf or vim.api.nvim_win_get_buf(win)
+  local ft = (buf and vim.api.nvim_buf_is_valid(buf)) and vim.bo[buf].filetype or ""
+  local name = (buf and vim.api.nvim_buf_is_valid(buf)) and vim.api.nvim_buf_get_name(buf) or ""
+  local is_empty_diff_buf = (name == "diffview://null")
+  if not is_empty_diff_buf and name:match("^diffview://") and buf and vim.api.nvim_buf_is_valid(buf) then
+    if vim.api.nvim_buf_line_count(buf) == 1 and (vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or "") == "" then
+      is_empty_diff_buf = true
+    end
+  end
+
+  if ft == "markdown" or ft == "text" then
+    vim.wo[win].wrap = true
+    vim.wo[win].linebreak = true
+  else
+    vim.wo[win].wrap = false
+  end
   vim.wo[win].breakindent = false
   vim.wo[win].foldenable = false
   vim.wo[win].conceallevel = 0
-  vim.wo[win].number = true
+  vim.wo[win].number = not is_empty_diff_buf
   vim.wo[win].relativenumber = false
   vim.wo[win].signcolumn = "no"
   vim.wo[win].statuscolumn = ""

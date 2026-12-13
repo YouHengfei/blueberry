@@ -289,14 +289,6 @@ assert(res.ok == false and res.kind == "readonly")
 vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
 local b = vim.api.nvim_get_current_buf()
 assert(vim.bo[b].modifiable == false and vim.bo[b].readonly == true)
--- Diff-mode windows enforce uniform alignment (wrap=true, foldenable=false, conceal=0, number=true, statuscolumn="")
-local dw = vim.api.nvim_get_current_win()
-vim.wo[dw].diff = true
-_G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == true and vim.wo[dw].foldenable == false and vim.wo[dw].conceallevel == 0, "diff window must wrap without folds or conceal drift")
-assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
-vim.wo[dw].diff = false
-
 vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
 """
         proc = self._run_nvim_lua(lua, extra_env={"BLUE_READONLY": "1"})
@@ -503,12 +495,21 @@ vim.api.nvim_win_set_cursor(st.win, {{ arc_line, 0 }})
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
 assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/legacy_done/README%.md$"), "archived task should open README.md")
 
--- Diff-mode windows enforce uniform alignment (wrap=true, foldenable=false, conceal=0, number=true, statuscolumn="")
+-- Diff-mode windows enforce hybrid wrap (wrap=true for Markdown, wrap=false for code), no folds, no conceal drift, and muted tints/filler
+assert(vim.opt.fillchars:get().diff ~= nil and vim.opt.fillchars:get().diff ~= "-", "fillchars.diff must override default '-' filler")
+local da_hl = vim.api.nvim_get_hl(0, {{ name = "DiffAdd", link = false }})
+assert(da_hl.bg == 0x1a2f23 and da_hl.fg == nil, "DiffAdd must use muted #1a2f23 without fg override")
+local ddim_hl = vim.api.nvim_get_hl(0, {{ name = "DiffviewDiffDeleteDim", link = false }})
+assert(ddim_hl.fg == 0x2a2f3a, "DiffviewDiffDeleteDim must be dimmed")
+
 local dw = vim.api.nvim_get_current_win()
 vim.wo[dw].diff = true
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == true and vim.wo[dw].foldenable == false and vim.wo[dw].conceallevel == 0, "diff window must wrap without folds or conceal drift")
+assert(vim.wo[dw].wrap == true and vim.wo[dw].foldenable == false and vim.wo[dw].conceallevel == 0, "Markdown diff window must wrap without folds or conceal drift")
 assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
+_G.BlueApplyDiffWindowOpts(dw)
+assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true, "code diff window must disable wrap while keeping line numbers")
 vim.wo[dw].diff = false
 
 vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
