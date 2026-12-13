@@ -23,6 +23,9 @@ vim.opt.signcolumn = "yes"
 vim.opt.wrap = false
 vim.opt.hidden = true
 vim.opt.autoread = true
+vim.opt.fillchars = { eob = " ", vert = "│" }
+vim.opt.scrolloff = 3
+vim.opt.mousemodel = "extend"
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
 if colorterm == "truecolor" or colorterm == "24bit" then
@@ -71,6 +74,31 @@ local function is_protected_path(path)
   return false
 end
 
+local function bind_readonly_return_keys(buf)
+  local map_opts = { buffer = buf, silent = true, nowait = true }
+  local function back_to_sidebar()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok then
+      sb.focus()
+    end
+  end
+  vim.keymap.set("n", "q", back_to_sidebar, map_opts)
+  vim.keymap.set("n", "<Esc>", back_to_sidebar, map_opts)
+end
+
+local function enable_soft_wrap(buf, win)
+  if win and vim.api.nvim_win_is_valid(win) then
+    vim.wo[win].wrap = true
+    vim.wo[win].linebreak = true
+    vim.wo[win].breakindent = true
+  end
+  local map_opts = { buffer = buf, silent = true }
+  vim.keymap.set({ "n", "x" }, "j", "gj", map_opts)
+  vim.keymap.set({ "n", "x" }, "k", "gk", map_opts)
+  vim.keymap.set({ "n", "x" }, "<Down>", "g<Down>", map_opts)
+  vim.keymap.set({ "n", "x" }, "<Up>", "g<Up>", map_opts)
+end
+
 local protect_group = vim.api.nvim_create_augroup("BlueProtectState", { clear = true })
 vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
   group = protect_group,
@@ -78,12 +106,39 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
     local buf = ev.buf
     local name = vim.api.nvim_buf_get_name(buf)
     if is_protected_path(name) then
+      vim.bo[buf].swapfile = false
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
       vim.b[buf].blue_protected = true
+      bind_readonly_return_keys(buf)
+      if vim.fs.normalize(vim.fn.fnamemodify(name, ":p")):match("/%.coworkers/tasks/[^/]+/runs/.+") then
+        enable_soft_wrap(buf, vim.api.nvim_get_current_win())
+      end
     elseif vim.env.BLUE_READONLY == "1" and vim.bo[buf].buftype == "" then
+      vim.bo[buf].swapfile = false
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
+      bind_readonly_return_keys(buf)
+    end
+  end,
+})
+
+local ft_ux_group = vim.api.nvim_create_augroup("BlueFiletypeUX", { clear = true })
+vim.api.nvim_create_autocmd("FileType", {
+  group = ft_ux_group,
+  pattern = { "markdown", "text", "log", "diff", "lua", "c", "vim" },
+  callback = function(ev)
+    local ft = ev.match
+    local win = vim.api.nvim_get_current_win()
+    if ft == "markdown" or ft == "text" or ft == "log" or ft == "diff" then
+      enable_soft_wrap(ev.buf, win)
+    end
+    if ft == "markdown" and vim.api.nvim_win_is_valid(win) then
+      vim.wo[win].conceallevel = 2
+      vim.wo[win].concealcursor = "nc"
+    end
+    if ft == "markdown" or ft == "diff" or ft == "lua" or ft == "c" or ft == "vim" then
+      pcall(vim.treesitter.start, ev.buf)
     end
   end,
 })

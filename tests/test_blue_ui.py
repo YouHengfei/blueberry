@@ -276,6 +276,67 @@ vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(out_json.read_text().strip(), "OK")
 
+    def test_ux_autopen_wrap_mouse_diff_help_and_focus(self):
+        out_json = self.base / "ux.json"
+        lua = f"""
+local coord = require("blue.coord")
+local sidebar = require("blue.sidebar")
+local root = coord.resolve_root({str(self.repo)!r})
+
+sidebar.open(root, "api_refactor")
+local ok_wait = vim.wait(3000, function()
+  local st = sidebar.get_state()
+  return st.data ~= nil and st.initial_loaded == true
+end, 20)
+assert(ok_wait, "sidebar did not finish initial load")
+
+local st = sidebar.get_state()
+-- Focus remains on sidebar, cursor is on api_refactor row, and right pane auto-opened state.md
+assert(vim.api.nvim_get_current_win() == st.win, "focus should stay on sidebar after initial open")
+local cur_line = vim.api.nvim_win_get_cursor(st.win)[1]
+local cur_item = st.line_map[cur_line]
+assert(cur_item and cur_item.kind == "task" and cur_item.task.task == "api_refactor", "cursor should start on api_refactor")
+
+-- Mouse bindings exist on sidebar buffer
+assert(vim.fn.maparg("<LeftRelease>", "n", false, true).lhs ~= nil, "<LeftRelease> must be bound")
+assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMouse> must be bound")
+
+-- Toggle focus moves to right pane showing state.md with wrap, linebreak, swapfile=false, and q mapped
+sidebar.toggle_focus()
+local rwin = vim.api.nvim_get_current_win()
+assert(rwin ~= st.win, "toggle_focus should move to right pane")
+local rbuf = vim.api.nvim_win_get_buf(rwin)
+assert(vim.api.nvim_buf_get_name(rbuf):match("/%.coworkers/tasks/api_refactor/state%.md$"), "right pane should auto-open state.md")
+assert(vim.wo[rwin].wrap == true and vim.wo[rwin].linebreak == true, "state.md must have soft wrap enabled")
+assert(vim.bo[rbuf].swapfile == false, "protected state.md must disable swapfile")
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "protected state.md must map q back to sidebar")
+
+-- Toggle focus returns to sidebar
+sidebar.toggle_focus()
+assert(vim.api.nvim_get_current_win() == st.win, "second toggle_focus should return to sidebar")
+
+-- Pure-Lua diff opens a read-only ft=diff scratch buffer (not :terminal) even on clean repo
+sidebar.open_diff_for_task()
+local dwin = vim.api.nvim_get_current_win()
+local dbuf = vim.api.nvim_win_get_buf(dwin)
+assert(vim.bo[dbuf].buftype == "nofile", "pure-Lua diff must use nofile scratch buffer, not terminal")
+assert(vim.bo[dbuf].filetype == "diff", "pure-Lua diff must set filetype=diff")
+assert(vim.bo[dbuf].modifiable == false, "pure-Lua diff must be read-only")
+local dlines = vim.api.nvim_buf_get_lines(dbuf, 0, -1, false)
+assert(#dlines >= 3, "pure-Lua diff should include header + fallback latest commit output")
+
+-- Help float opens and toggles closed cleanly
+sidebar.open_help()
+assert(st.help_win and vim.api.nvim_win_is_valid(st.help_win), "help float should open")
+sidebar.open_help()
+assert(st.help_win == nil, "second open_help should close help float")
+
+vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(out_json.read_text().strip(), "OK")
+
 
 if __name__ == "__main__":
     unittest.main()

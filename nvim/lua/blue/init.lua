@@ -23,7 +23,14 @@ function M.statusline()
   local t = sidebar.get_selected_task()
   local task_str = t and (t.task .. " (rev: " .. (t.board_revision or ""):sub(1, 8) .. ")") or "no task"
   local ro = coord.is_readonly() and " [RO]" or ""
-  return string.format(" Blue%s | %s | CAS: %s | q: close %%=%%l:%%c / %%L ", ro, task_str, st.cas_status or "OK")
+  local wrap_tag = vim.wo.wrap and " [WRAP]" or ""
+  return string.format(
+    " Blue%s%s | %s | CAS: %s | Tab: pane | ?: help | q: close %%=%%l:%%c / %%L ",
+    ro,
+    wrap_tag,
+    task_str,
+    st.cas_status or "OK"
+  )
 end
 
 function M.quote_visual_to_handoff()
@@ -145,6 +152,18 @@ function M.setup(opts)
   vim.keymap.set("n", "<leader>ff", M.pick_files, { silent = true, desc = "Blue: Find files" })
   vim.keymap.set("n", "<leader>fg", M.grep_files, { silent = true, desc = "Blue: git grep" })
   vim.keymap.set("n", "<leader>b", sidebar.focus, { silent = true, desc = "Blue: Focus sidebar" })
+  vim.keymap.set("n", "<Tab>", sidebar.toggle_focus, { silent = true, desc = "Blue: Toggle sidebar/right pane" })
+  vim.keymap.set("n", "<C-q>", sidebar.quit_all, { silent = true, desc = "Blue: Quit cockpit" })
+  vim.keymap.set("n", "<leader>w", function()
+    local next_wrap = not vim.wo.wrap
+    vim.wo.wrap = next_wrap
+    if next_wrap then
+      vim.wo.linebreak = true
+      vim.wo.breakindent = true
+    end
+    vim.notify("blue: " .. (next_wrap and "[WRAP ON]" or "[WRAP OFF]"), vim.log.levels.INFO)
+  end, { silent = true, desc = "Blue: Toggle line wrap" })
+  vim.keymap.set("n", "<leader>?", sidebar.open_help, { silent = true, desc = "Blue: Open help cheatsheet" })
 end
 
 return M

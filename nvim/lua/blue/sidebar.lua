@@ -19,6 +19,8 @@ local ui = {
   line_map = {},
   cas_status = "OK",
   resize_augroup = nil,
+  initial_loaded = false,
+  help_win = nil,
 }
 
 local function use_ascii()
@@ -223,9 +225,9 @@ function M.build_render(data, ui_state, width)
 
   -- Footer
   push(" " .. string.rep(ic.rule, math.max(8, width - 2)), "BlueMuted")
-  push(truncate(" <CR> state   s stage/README", width), "BlueMuted")
-  push(truncate(" d diff  l log  p copy prompt", width), "BlueMuted")
-  push(truncate(" h/D/S act  a attn  r ref  q", width), "BlueMuted")
+  push(truncate(" <CR>/click view  s stage  d diff", width), "BlueMuted")
+  push(truncate(" l log  p prompt  h/D/S act", width), "BlueMuted")
+  push(truncate(" <Tab> pane  ? help  r ref  q quit", width), "BlueMuted")
 
   return { lines = lines, highlights = highlights, line_map = line_map }
 end
@@ -278,19 +280,99 @@ local function ensure_right_win()
   return vim.api.nvim_get_current_win()
 end
 
-local function open_in_right_pane(filepath, tail_log)
+local function open_in_right_pane(filepath, tail_log, focus_right)
+  if focus_right == nil then
+    focus_right = true
+  end
   if not filepath or not vim.uv.fs_stat(filepath) then
     vim.notify("blue: file not found: " .. tostring(filepath), vim.log.levels.WARN)
     return
   end
   local rwin = ensure_right_win()
   vim.api.nvim_set_current_win(rwin)
-  vim.cmd("edit " .. vim.fn.fnameescape(filepath))
+  vim.cmd("silent edit " .. vim.fn.fnameescape(filepath))
   if tail_log then
     local buf = vim.api.nvim_get_current_buf()
     watch.attach_log_tail(buf, rwin)
     local last = vim.api.nvim_buf_line_count(buf)
     pcall(vim.api.nvim_win_set_cursor, rwin, { last, 0 })
+  end
+  if not focus_right and ui.win and vim.api.nvim_win_is_valid(ui.win) then
+    vim.api.nvim_set_current_win(ui.win)
+  end
+end
+
+local function interactive_lines()
+  local rows = {}
+  for lnum, _ in pairs(ui.line_map or {}) do
+    table.insert(rows, lnum)
+  end
+  table.sort(rows)
+  return rows
+end
+
+local function find_line_for_task(task_id)
+  if not task_id then
+    return nil
+  end
+  for _, lnum in ipairs(interactive_lines()) do
+    local item = ui.line_map[lnum]
+    if item and item.kind == "task" and item.task and item.task.task == task_id then
+      return lnum
+    end
+  end
+  return nil
+end
+
+local function preview_task_state(task_item, focus_right)
+  if not task_item or not ui.root then
+    return
+  end
+  local state_path = ui.root .. "/.coworkers/tasks/" .. task_item.task .. "/state.md"
+  if vim.uv.fs_stat(state_path) then
+    open_in_right_pane(state_path, false, focus_right == true)
+  end
+end
+
+local function jump_interactive(dir)
+  if not ui.win or not vim.api.nvim_win_is_valid(ui.win) then
+    return
+  end
+  local rows = interactive_lines()
+  if #rows == 0 then
+    return
+  end
+  local cur = vim.api.nvim_win_get_cursor(ui.win)[1]
+  local target = nil
+  if dir > 0 then
+    for _, r in ipairs(rows) do
+      if r > cur then
+        target = r
+        break
+      end
+    end
+    target = target or rows[1]
+  else
+    for i = #rows, 1, -1 do
+      if rows[i] < cur then
+        target = rows[i]
+        break
+      end
+    end
+    target = target or rows[#rows]
+  end
+  if not target then
+    return
+  end
+  pcall(vim.api.nvim_win_set_cursor, ui.win, { target, 0 })
+  local item = ui.line_map[target]
+  if item and item.kind == "task" and item.task then
+    if ui.selected_task ~= item.task.task then
+      ui.selected_task = item.task.task
+      M.render()
+      pcall(vim.api.nvim_win_set_cursor, ui.win, { target, 0 })
+      preview_task_state(item.task, false)
+    end
   end
 end
 
@@ -444,11 +526,48 @@ function M.open_diff_for_task(task_item)
   local ok_dv = pcall(require, "diffview")
   if ok_dv then
     vim.cmd("DiffviewOpen -C=" .. vim.fn.fnameescape(ws.path))
-  else
-    local rwin = ensure_right_win()
-    vim.api.nvim_set_current_win(rwin)
-    vim.cmd("enew | terminal git -C " .. vim.fn.shellescape(ws.path) .. " diff --color=always")
+    return
   end
+
+  local header = "# git diff (" .. ws.path .. ")"
+  local res = vim.system({ "git", "-C", ws.path, "diff", "--no-color" }, { text = true }):wait()
+  local out = vim.trim(res.stdout or "")
+  if out == "" then
+    local staged = vim.system({ "git", "-C", ws.path, "diff", "--cached", "--no-color" }, { text = true }):wait()
+    local staged_out = vim.trim(staged.stdout or "")
+    if staged_out ~= "" then
+      header = "# No unstaged changes — showing staged diff (git diff --cached) in " .. ws.path
+      out = staged_out
+    else
+      local last = vim.system({ "git", "-C", ws.path, "show", "--stat", "-p", "--no-color", "HEAD" }, { text = true }):wait()
+      header = "# Working tree clean in " .. ws.path .. " — showing latest commit (git show --stat -p HEAD)"
+      out = vim.trim(last.stdout or "")
+      if out == "" then
+        out = "(no commits or diff output available)"
+      end
+    end
+  end
+
+  local lines = { header, "" }
+  vim.list_extend(lines, vim.split(out, "\n", { plain = true }))
+
+  local rwin = ensure_right_win()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = true
+  vim.api.nvim_win_set_buf(rwin, buf)
+  vim.api.nvim_set_current_win(rwin)
+  vim.bo[buf].filetype = "diff"
+  vim.wo[rwin].wrap = true
+  vim.wo[rwin].linebreak = true
+  vim.wo[rwin].breakindent = true
+  local map_opts = { buffer = buf, silent = true, nowait = true }
+  vim.keymap.set("n", "q", M.focus, map_opts)
+  vim.keymap.set("n", "<Esc>", M.focus, map_opts)
 end
 
 local function find_latest_run_file(root, task_id)
@@ -525,33 +644,169 @@ function M.refresh(cb)
       ui.selected_task = first and first.task or nil
     end
     M.render()
+    if not ui.initial_loaded then
+      ui.initial_loaded = true
+      local target_line = find_line_for_task(ui.selected_task)
+      if not target_line then
+        for _, lnum in ipairs(interactive_lines()) do
+          local item = ui.line_map[lnum]
+          if item and item.kind == "task" then
+            target_line = lnum
+            ui.selected_task = item.task.task
+            break
+          end
+        end
+      end
+      if target_line and ui.win and vim.api.nvim_win_is_valid(ui.win) then
+        pcall(vim.api.nvim_win_set_cursor, ui.win, { target_line, 0 })
+        local sel = M.get_selected_task()
+        if sel then
+          preview_task_state(sel, false)
+        end
+      end
+    end
     if cb then
       cb(true)
     end
   end)
 end
 
+local function activate_cursor_item(focus_right)
+  local item = item_under_cursor()
+  if not item then
+    return
+  end
+  if item.kind == "toggle_closed" then
+    ui.closed_expanded = not ui.closed_expanded
+    M.render()
+    return
+  elseif item.kind == "toggle_claims" then
+    ui.claims_expanded = not ui.claims_expanded
+    M.render()
+    return
+  elseif item.kind == "task" then
+    ui.selected_task = item.task.task
+    local cur = ui.win and vim.api.nvim_win_is_valid(ui.win) and vim.api.nvim_win_get_cursor(ui.win) or nil
+    M.render()
+    if cur and ui.win and vim.api.nvim_win_is_valid(ui.win) then
+      pcall(vim.api.nvim_win_set_cursor, ui.win, cur)
+    end
+    open_in_right_pane(ui.root .. "/.coworkers/tasks/" .. item.task.task .. "/state.md", false, focus_right)
+  end
+end
+
+function M.open_help()
+  if ui.help_win and vim.api.nvim_win_is_valid(ui.help_win) then
+    vim.api.nvim_win_close(ui.help_win, true)
+    ui.help_win = nil
+    return
+  end
+  local help_lines = {
+    "# Blue-UI Keyboard & Mouse Cheatsheet",
+    "",
+    "## Sidebar (Left Pane)",
+    "  j / k / ↑ / ↓   Next / previous task (auto-previews state.md)",
+    "  <CR> / →        Open task state.md & focus right pane (or toggle section)",
+    "  Click (1x)      Select & preview task, or toggle CLOSED / CLAIMS",
+    "  Double-click    Open task & focus right pane (or release claim)",
+    "  s               Open active stage plan (or task README.md)",
+    "  d               Open Git diff (Diffview or read-only diff buffer)",
+    "  l               Open latest runs/ log (auto-tailing)",
+    "  p               Copy task pickup prompt to clipboard (OSC 52)",
+    "  h / D / S       Handoff / Decide / State transition (CAS-safe)",
+    "  x               Release claim under cursor (with confirmation)",
+    "  a / c / C       Toggle Attention-only / CLOSED / CLAIMS",
+    "  r               Refresh board status",
+    "  q / Q           Quit blue-ui cleanly",
+    "",
+    "## Right Pane & Global",
+    "  <Tab>           Toggle focus between sidebar and right pane",
+    "  q / <Esc>       Return to sidebar (on read-only state/log/diff views)",
+    "  <Space>w        Toggle line wrapping in current window",
+    "  <Space>ff / fg  Find files / git grep in selected task workspace",
+    "  <Space>h (Vis)  Quote selected lines into Handoff composer",
+    "  <Space>b        Focus sidebar",
+    "  <C-q>           Quit blue-ui cleanly",
+    "  ? / <Space>?    Toggle this help cheatsheet",
+  }
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].filetype = "markdown"
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, help_lines)
+  vim.bo[buf].modifiable = false
+
+  local width = math.min(76, math.max(50, vim.o.columns - 8))
+  local height = math.min(#help_lines, math.max(12, vim.o.lines - 6))
+  local row = math.max(1, math.floor((vim.o.lines - height) / 2) - 1)
+  local col = math.max(1, math.floor((vim.o.columns - width) / 2))
+
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = row,
+    col = col,
+    style = "minimal",
+    border = "rounded",
+    title = " Blue-UI Help ",
+    title_pos = "center",
+    footer = " q / <Esc> / ? to close ",
+    footer_pos = "right",
+  })
+  ui.help_win = win
+  vim.wo[win].wrap = true
+  vim.wo[win].linebreak = true
+
+  local function close_help()
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_win_close(win, true)
+    end
+    ui.help_win = nil
+  end
+  local hopts = { buffer = buf, silent = true, nowait = true }
+  vim.keymap.set("n", "q", close_help, hopts)
+  vim.keymap.set("n", "<Esc>", close_help, hopts)
+  vim.keymap.set("n", "?", close_help, hopts)
+end
+
 local function bind_keymaps(buf)
   local opts = { buffer = buf, silent = true, nowait = true }
 
+  vim.keymap.set("n", "j", function() jump_interactive(1) end, opts)
+  vim.keymap.set("n", "<Down>", function() jump_interactive(1) end, opts)
+  vim.keymap.set("n", "k", function() jump_interactive(-1) end, opts)
+  vim.keymap.set("n", "<Up>", function() jump_interactive(-1) end, opts)
+
   vim.keymap.set("n", "<CR>", function()
-    local item = item_under_cursor()
-    if not item then
-      return
-    end
-    if item.kind == "toggle_closed" then
-      ui.closed_expanded = not ui.closed_expanded
-      M.render()
-      return
-    elseif item.kind == "toggle_claims" then
-      ui.claims_expanded = not ui.claims_expanded
-      M.render()
-      return
-    elseif item.kind == "task" then
-      ui.selected_task = item.task.task
-      M.render()
-      open_in_right_pane(ui.root .. "/.coworkers/tasks/" .. item.task.task .. "/state.md", false)
-    end
+    activate_cursor_item(true)
+  end, opts)
+
+  vim.keymap.set("n", "<Right>", function()
+    activate_cursor_item(true)
+  end, opts)
+
+  vim.keymap.set("n", "<LeftRelease>", function()
+    vim.schedule(function()
+      if ui.win and vim.api.nvim_win_is_valid(ui.win) and vim.api.nvim_get_current_win() == ui.win then
+        activate_cursor_item(false)
+      end
+    end)
+  end, opts)
+
+  vim.keymap.set("n", "<2-LeftMouse>", function()
+    vim.schedule(function()
+      if not (ui.win and vim.api.nvim_win_is_valid(ui.win) and vim.api.nvim_get_current_win() == ui.win) then
+        return
+      end
+      local item = item_under_cursor()
+      if item and item.kind == "claim" then
+        vim.api.nvim_feedkeys("x", "m", false)
+      else
+        activate_cursor_item(true)
+      end
+    end)
   end, opts)
 
   vim.keymap.set("n", "s", function()
@@ -680,14 +935,23 @@ local function bind_keymaps(buf)
     M.refresh()
   end, opts)
 
+  vim.keymap.set("n", "?", function()
+    M.open_help()
+  end, opts)
+
   vim.keymap.set("n", "q", function()
-    M.close()
+    M.quit_all()
+  end, opts)
+
+  vim.keymap.set("n", "Q", function()
+    M.quit_all()
   end, opts)
 end
 
 function M.open(root, initial_task)
   M.setup_highlights()
   ui.root = root
+  ui.initial_loaded = false
   if initial_task and initial_task ~= "" then
     ui.selected_task = initial_task
   end
@@ -736,14 +1000,34 @@ function M.open(root, initial_task)
   M.refresh()
 end
 
-function M.close()
+function M.quit_all()
   watch.stop()
   if ui.resize_augroup then
     pcall(vim.api.nvim_del_augroup_by_id, ui.resize_augroup)
     ui.resize_augroup = nil
   end
+  if ui.help_win and vim.api.nvim_win_is_valid(ui.help_win) then
+    pcall(vim.api.nvim_win_close, ui.help_win, true)
+    ui.help_win = nil
+  end
   if vim.env.BLUE_STANDALONE == "1" then
-    pcall(vim.cmd, "qa")
+    local has_dirty = false
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].buftype == "" and vim.bo[b].modified then
+        has_dirty = true
+        break
+      end
+    end
+    if not has_dirty then
+      pcall(vim.cmd, "qa!")
+      return
+    end
+    local choice = vim.fn.confirm("Unsaved file changes. Quit?", "&Cancel\n&Save all & quit\n&Discard & quit", 1)
+    if choice == 2 then
+      pcall(vim.cmd, "wqa")
+    elseif choice == 3 then
+      pcall(vim.cmd, "qa!")
+    end
     return
   end
   if ui.win and vim.api.nvim_win_is_valid(ui.win) then
@@ -752,9 +1036,26 @@ function M.close()
   ui.win = nil
 end
 
+function M.close()
+  M.quit_all()
+end
+
 function M.focus()
   if ui.win and vim.api.nvim_win_is_valid(ui.win) then
     vim.api.nvim_set_current_win(ui.win)
+  end
+end
+
+function M.toggle_focus()
+  if ui.win and vim.api.nvim_win_is_valid(ui.win) then
+    if vim.api.nvim_get_current_win() == ui.win then
+      local rwin = ensure_right_win()
+      if rwin and vim.api.nvim_win_is_valid(rwin) then
+        vim.api.nvim_set_current_win(rwin)
+      end
+    else
+      vim.api.nvim_set_current_win(ui.win)
+    end
   end
 end
 
