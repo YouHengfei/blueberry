@@ -22,12 +22,14 @@ local ui = {
   selected_task = nil,
   attention_only = false,
   spaces_expanded = true,
+  expanded_tasks = {},
   closed_expanded = false,
   claims_expanded = false,
   line_map = {},
   cas_status = "OK",
   resize_augroup = nil,
   initial_loaded = false,
+  initial_task_arg = nil,
   help_win = nil,
   spinner_timer = nil,
   spinner_idx = 1,
@@ -122,6 +124,43 @@ function M.sidebar_width(total_cols)
   return 0
 end
 
+local function is_closed_task(t)
+  if not t then
+    return false
+  end
+  if t.archived_only then
+    return true
+  end
+  local st = vim.trim(t.state or ""):lower()
+  return st == "done" or st == "cancelled" or st == "archived"
+end
+
+local function list_task_stage_files(root, task_id)
+  if not root or not task_id then
+    return {}
+  end
+  local stages_dir = root .. "/.coworkers/tasks/" .. task_id .. "/stages"
+  local h = vim.uv.fs_scandir(stages_dir)
+  if not h then
+    return {}
+  end
+  local files = {}
+  while true do
+    local name, ftype = vim.uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    if name:sub(1, 1) ~= "." and name:match("%.md$") and (ftype == "file" or ftype == nil) then
+      local st = vim.uv.fs_stat(stages_dir .. "/" .. name)
+      if st and st.type == "file" then
+        table.insert(files, name)
+      end
+    end
+  end
+  table.sort(files)
+  return files
+end
+
 function M.setup_highlights()
   local defs = {
     BlueHeader = { bold = true, fg = "#7aa2f7", ctermfg = 12 },
@@ -130,8 +169,8 @@ function M.setup_highlights()
     BlueRunning = { bold = true, fg = "#7dcfff", ctermfg = 14 },
     BlueReview = { bold = true, fg = "#e0af68", ctermfg = 11 },
     BlueReady = { fg = "#9ece6a", ctermfg = 10 },
-    BlueClosed = { fg = "#737aa2", ctermfg = 8 },
-    BlueMuted = { fg = "#737aa2", ctermfg = 8 },
+    BlueClosed = { fg = "#8b949e", ctermfg = 246 },
+    BlueMuted = { fg = "#8b949e", ctermfg = 246 },
     BlueStale = { bold = true, fg = "#f7768e", ctermfg = 9 },
   }
   for name, spec in pairs(defs) do
@@ -224,22 +263,76 @@ function M.build_render(data, ui_state, width)
     if #tree_tasks == 0 then
       push("   (no active tasks)", "BlueMuted")
     else
+      local exp_map = ui_state.expanded_tasks or {}
+      local tee = use_ascii() and "|-" or "├─"
+      local ell = use_ascii() and "`-" or "└─"
       for _, entry in ipairs(tree_tasks) do
         local t = entry.task
         local is_sel = (ui_state.selected_task == t.task)
-        local pfx = is_sel and (" " .. ic.ptr .. " ") or "   "
+        local is_exp = exp_map[t.task]
+        if is_exp == nil then
+          is_exp = is_sel
+        end
+        local caret = is_exp and ic.down or ic.right
+        local pfx = "  " .. caret .. " "
         local avail = math.max(6, width - vim.fn.strdisplaywidth(pfx) - vim.fn.strdisplaywidth(entry.mark) - 2)
         local name = truncate(t.task, avail)
         local gap = math.max(1, width - vim.fn.strdisplaywidth(pfx) - vim.fn.strdisplaywidth(name) - vim.fn.strdisplaywidth(entry.mark) - 1)
         local text = pfx .. name .. string.rep(" ", gap) .. entry.mark
-        local lnum = push(text, nil, { kind = "task", task = t })
+        local lnum = push(text, is_sel and "BlueHeader" or nil, { kind = "space_task", task = t })
         local m_start = #text - #entry.mark
         table.insert(highlights, { line = lnum - 1, col = m_start, end_col = #text, hl = entry.hl })
 
-        if root then
+        if is_exp and root then
+          local tdir = root .. "/.coworkers/tasks/" .. t.task
+          local state_p = tdir .. "/state.md"
+          local readme_p = tdir .. "/README.md"
+          local stages = list_task_stage_files(root, t.task)
           local ws = coord.resolve_workspace(root, t.workspace or "")
+
+          if vim.uv.fs_stat(state_p) then
+            local has_more = vim.uv.fs_stat(readme_p) ~= nil or #stages > 0 or ws.is_worktree
+            local br = has_more and tee or ell
+            local spfx = "    " .. br .. " "
+            push(spfx .. truncate("state.md", math.max(6, width - vim.fn.strdisplaywidth(spfx))), "BlueMuted", {
+              kind = "file",
+              task = t,
+              path = state_p,
+              label = "state.md",
+            })
+          end
+          if vim.uv.fs_stat(readme_p) then
+            local has_more = #stages > 0 or ws.is_worktree
+            local br = has_more and tee or ell
+            local rpfx = "    " .. br .. " "
+            push(rpfx .. truncate("README.md", math.max(6, width - vim.fn.strdisplaywidth(rpfx))), "BlueMuted", {
+              kind = "file",
+              task = t,
+              path = readme_p,
+              label = "README.md",
+            })
+          end
+          if #stages > 0 then
+            local br = ws.is_worktree and tee or ell
+            push("    " .. br .. " stages/", "BlueMuted")
+            local active_stage = vim.trim((t.stage or ""):gsub("`", "")):gsub("%.md$", "")
+            for s_idx, fname in ipairs(stages) do
+              local stem = fname:gsub("%.md$", "")
+              local is_active = (active_stage ~= "" and stem == active_stage)
+              local s_br = (s_idx < #stages) and tee or ell
+              local lead = is_active and (ic.dot .. " ") or ""
+              local fpfx = "      " .. s_br .. " " .. lead
+              local flabel = truncate(stem, math.max(6, width - vim.fn.strdisplaywidth(fpfx)))
+              push(fpfx .. flabel, is_active and "BlueStageValue" or "BlueMuted", {
+                kind = "file",
+                task = t,
+                path = tdir .. "/stages/" .. fname,
+                label = fname,
+              })
+            end
+          end
           if ws.is_worktree then
-            local wt_pfx = "     " .. ic.branch .. " "
+            local wt_pfx = "    " .. ell .. " wt: "
             local wt_name = vim.fn.fnamemodify(ws.path, ":t")
             push(wt_pfx .. truncate(wt_name, math.max(6, width - vim.fn.strdisplaywidth(wt_pfx))), "BlueMuted", { kind = "task", task = t })
           end
@@ -347,10 +440,10 @@ function M.build_render(data, ui_state, width)
     end
   end
 
-  -- Compact Footer
+  -- Compact Footer (rail-specific hints only; universal keys live in global statusline)
   push(" " .. string.rep(ic.rule, math.max(8, width - 2)), "BlueMuted")
-  push(truncate(" <CR>/click open  l log  d diff", width), "BlueMuted")
-  push(truncate(" <Tab> pane  ? help  q quit", width), "BlueMuted")
+  push(truncate(" 1/2/3 mode · l log · d diff", width), "BlueMuted")
+  push(truncate(" o tree · h/D/S act · ? help", width), "BlueMuted")
 
   return { lines = lines, highlights = highlights, line_map = line_map }
 end
@@ -466,7 +559,7 @@ local function find_line_for_task(task_id)
   end
   for _, lnum in ipairs(interactive_lines()) do
     local item = ui.line_map[lnum]
-    if item and item.kind == "task" and item.task and item.task.task == task_id then
+    if item and (item.kind == "task" or item.kind == "space_task") and item.task and item.task.task == task_id then
       return lnum
     end
   end
@@ -508,7 +601,9 @@ local function preview_task_state(task_item, focus_right)
   if not task_item or not ui.root then
     return
   end
-  chrome.ensure_tab(task_item.task)
+  if focus_right == true or not is_closed_task(task_item) then
+    chrome.ensure_tab(task_item.task)
+  end
   local doc = task_primary_doc(ui.root, task_item)
   if doc and vim.uv.fs_stat(doc) then
     open_in_right_pane(doc, false, focus_right == true)
@@ -547,13 +642,18 @@ local function jump_interactive(dir)
   end
   pcall(vim.api.nvim_win_set_cursor, ui.win, { target, 0 })
   local item = ui.line_map[target]
-  if item and item.kind == "task" and item.task then
+  if item and (item.kind == "task" or item.kind == "space_task") and item.task then
     if ui.selected_task ~= item.task.task then
       ui.selected_task = item.task.task
       M.render()
       pcall(vim.api.nvim_win_set_cursor, ui.win, { target, 0 })
       preview_task_state(item.task, false)
     end
+  elseif item and item.kind == "file" and item.path then
+    if item.task then
+      ui.selected_task = item.task.task
+    end
+    open_in_right_pane(item.path, false, false)
   end
 end
 
@@ -934,7 +1034,7 @@ function M.toggle_log_split(task_item)
     rel = latest:sub(#prefix + 1)
   end
   local dot = use_ascii() and "*" or "●"
-  vim.wo[lwin].winbar = string.format("%%#WinBar# [%s]  (auto-tail %s) %%=%%#BlueMuted# l: hide log · q: quit ", rel:gsub("%%", "%%%%"), dot)
+  vim.wo[lwin].winbar = string.format("%%#WinBar# [%s]  (auto-tail %s) %%=%%#BlueMuted# l: hide ", rel:gsub("%%", "%%%%"), dot)
   vim.keymap.set("n", "l", function() M.toggle_log_split() end, { buffer = buf, silent = true, nowait = true })
   local last = vim.api.nvim_buf_line_count(buf)
   pcall(vim.api.nvim_win_set_cursor, lwin, { last, 0 })
@@ -1023,18 +1123,16 @@ function M.refresh(cb)
       local first = M.get_selected_task()
       ui.selected_task = first and first.task or nil
     end
-    if ui.selected_task then
-      chrome.ensure_tab(ui.selected_task)
-    end
-    M.render()
-    sync_spinner()
     if not ui.initial_loaded then
       ui.initial_loaded = true
+      chrome.seed_active_tabs(parsed, ui.initial_task_arg)
+      M.render()
+      sync_spinner()
       local target_line = find_line_for_task(ui.selected_task)
       if not target_line then
         for _, lnum in ipairs(interactive_lines()) do
           local item = ui.line_map[lnum]
-          if item and item.kind == "task" then
+          if item and (item.kind == "task" or item.kind == "space_task") then
             target_line = lnum
             ui.selected_task = item.task.task
             break
@@ -1048,6 +1146,9 @@ function M.refresh(cb)
       if sel then
         preview_task_state(sel, false)
       end
+    else
+      M.render()
+      sync_spinner()
     end
     pcall(vim.cmd, "redrawtabline")
     pcall(vim.cmd, "redrawstatus")
@@ -1077,9 +1178,11 @@ local function activate_cursor_item(focus_right)
     ui.claims_expanded = not ui.claims_expanded
     M.render()
     return
-  elseif item.kind == "task" then
+  elseif item.kind == "task" or item.kind == "space_task" then
     ui.selected_task = item.task.task
-    chrome.ensure_tab(item.task.task)
+    if focus_right or not is_closed_task(item.task) then
+      chrome.ensure_tab(item.task.task)
+    end
     local cur = ui.win and vim.api.nvim_win_is_valid(ui.win) and vim.api.nvim_win_get_cursor(ui.win) or nil
     M.render()
     if cur and ui.win and vim.api.nvim_win_is_valid(ui.win) then
@@ -1087,6 +1190,13 @@ local function activate_cursor_item(focus_right)
     end
     chrome.set_mode("board")
     open_in_right_pane(task_primary_doc(ui.root, item.task), false, focus_right)
+  elseif item.kind == "file" and item.path then
+    if item.task then
+      ui.selected_task = item.task.task
+      chrome.ensure_tab(item.task.task)
+    end
+    chrome.set_mode("board")
+    open_in_right_pane(item.path, false, focus_right)
   end
 end
 
@@ -1118,6 +1228,8 @@ function M.open_help()
     "  <CR> / →        Open task & focus right pane (or toggle section / palette)",
     "  Click (1x)      Select & preview task, toggle section, or open palette",
     "  Double-click    Open task & focus right pane (or release claim)",
+    "  1 / 2 / 3       Switch mode: [Board] / [Files] / [Changes] (<Space>1/2/3 globally)",
+    "  o               Expand / collapse task stage sub-tree under SPACES / TASKS",
     "  s               Open active stage plan (or task README.md)",
     "  l               Toggle bottom ~25% runs/*.log auto-tail split",
     "  d / <Space>d    Toggle [Changes] (Diffview or read-only diff buffer)",
@@ -1212,6 +1324,22 @@ local function bind_keymaps(buf)
         activate_cursor_item(true)
       end
     end)
+  end, opts)
+
+  vim.keymap.set("n", "1", function() M.switch_mode("board") end, opts)
+  vim.keymap.set("n", "2", function() M.switch_mode("files") end, opts)
+  vim.keymap.set("n", "3", function() M.switch_mode("changes") end, opts)
+
+  vim.keymap.set("n", "o", function()
+    local item = item_under_cursor()
+    if item and (item.kind == "space_task" or item.kind == "task") and item.task then
+      local cur_exp = ui.expanded_tasks[item.task.task]
+      if cur_exp == nil then
+        cur_exp = (ui.selected_task == item.task.task)
+      end
+      ui.expanded_tasks[item.task.task] = not cur_exp
+      M.render()
+    end
   end, opts)
 
   vim.keymap.set("n", "s", function()
@@ -1404,6 +1532,7 @@ function M.open(root, initial_task)
   M.setup_highlights()
   ui.root = root
   ui.initial_loaded = false
+  ui.initial_task_arg = (initial_task and initial_task ~= "") and initial_task or nil
   if initial_task and initial_task ~= "" then
     ui.selected_task = initial_task
   end

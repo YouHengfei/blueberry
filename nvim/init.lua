@@ -28,6 +28,7 @@ vim.opt.scrolloff = 3
 vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
 vim.opt.showtabline = 2
+vim.opt.laststatus = 3
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
 if colorterm == "truecolor" or colorterm == "24bit" then
@@ -38,12 +39,12 @@ end
 local function apply_dark_palette()
   local palette = {
     StatusLine = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
-    StatusLineNC = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
-    TabLine = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    StatusLineNC = { fg = "#8b949e", bg = "#16161e", ctermfg = 246, ctermbg = 234, cterm = {} },
+    TabLine = { fg = "#8b949e", bg = "#16161e", ctermfg = 246, ctermbg = 234, cterm = {} },
     TabLineFill = { bg = "#16161e", ctermbg = 234, cterm = {} },
     TabLineSel = { fg = "#c0caf5", bg = "#24283b", ctermfg = 255, ctermbg = 236, bold = true, cterm = { bold = true } },
     WinBar = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235, cterm = {} },
-    WinBarNC = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    WinBarNC = { fg = "#8b949e", bg = "#16161e", ctermfg = 246, ctermbg = 234, cterm = {} },
     BlueTabActive = { fg = "#ffffff", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
     BlueTabInactive = { fg = "#a9b1d6", bg = "#1f2335", ctermfg = 250, ctermbg = 236, cterm = {} },
     BluePillActive = { fg = "#1a1b26", bg = "#7aa2f7", ctermfg = 234, ctermbg = 111, bold = true, cterm = { bold = true } },
@@ -52,13 +53,19 @@ local function apply_dark_palette()
     BlueViewBadge = { fg = "#9ece6a", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, bold = true, cterm = { bold = true } },
     BlueSearchBar = { fg = "#a9b1d6", bg = "#24283b", ctermfg = 250, ctermbg = 236, cterm = {} },
     BlueSpinner = { fg = "#7dcfff", ctermfg = 117, bold = true, cterm = { bold = true } },
-    BlueAge = { fg = "#565f89", ctermfg = 242 },
+    BlueAge = { fg = "#8b949e", ctermfg = 245 },
+    BlueMuted = { fg = "#8b949e", ctermfg = 246 },
+    BlueClosed = { fg = "#8b949e", ctermfg = 246 },
+    BlueFieldLabel = { fg = "#7aa2f7", ctermfg = 111, bold = true, cterm = { bold = true } },
+    BlueStageValue = { fg = "#bb9af7", ctermfg = 141, bold = true, cterm = { bold = true } },
+    BlueNextValue = { fg = "#7dcfff", ctermfg = 117, bold = true, cterm = { bold = true } },
+    BlueHandoffMeta = { fg = "#8b949e", ctermfg = 246 },
     CursorLine = { bg = "#24283b", ctermbg = 236, cterm = {} },
     Visual = { fg = "#c0caf5", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, cterm = {} },
     NormalFloat = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235 },
     FloatBorder = { fg = "#565f89", bg = "#1a1b26", ctermfg = 242, ctermbg = 235 },
     FloatTitle = { fg = "#7aa2f7", bg = "#1a1b26", ctermfg = 111, ctermbg = 235, bold = true },
-    FloatFooter = { fg = "#737aa2", bg = "#1a1b26", ctermfg = 244, ctermbg = 235 },
+    FloatFooter = { fg = "#8b949e", bg = "#1a1b26", ctermfg = 246, ctermbg = 235 },
     WinSeparator = { fg = "#3b4261", bg = "NONE", ctermfg = 238, ctermbg = "NONE" },
     Pmenu = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
     PmenuSel = { fg = "#ffffff", bg = "#33467c", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
@@ -158,12 +165,123 @@ local function enable_soft_wrap(buf, win)
     vim.wo[win].wrap = true
     vim.wo[win].linebreak = true
     vim.wo[win].breakindent = true
+    vim.wo[win].breakindentopt = "shift:2"
   end
   local map_opts = { buffer = buf, silent = true }
   vim.keymap.set({ "n", "x" }, "j", "gj", map_opts)
   vim.keymap.set({ "n", "x" }, "k", "gk", map_opts)
   vim.keymap.set({ "n", "x" }, "<Down>", "g<Down>", map_opts)
   vim.keymap.set({ "n", "x" }, "<Up>", "g<Up>", map_opts)
+end
+
+local PROSE_FTS = { markdown = true, text = true, log = true, diff = true }
+
+local function apply_view_margins(buf, win)
+  if not win or not vim.api.nvim_win_is_valid(win) then
+    return
+  end
+  local cfg = vim.api.nvim_win_get_config(win)
+  if cfg.relative ~= "" then
+    return
+  end
+  local ft = vim.bo[buf].filetype
+  if ft == "blue_sidebar" then
+    return
+  end
+  if PROSE_FTS[ft] and vim.b[buf].blue_edit_mode ~= true then
+    vim.wo[win].number = false
+    vim.wo[win].relativenumber = false
+    vim.wo[win].signcolumn = "no"
+  elseif vim.bo[buf].buftype == "" then
+    vim.wo[win].number = true
+    vim.wo[win].signcolumn = "yes"
+  end
+end
+
+local BOARD_DECOR_NS = vim.api.nvim_create_namespace("blue_board_decor")
+
+local function state_value_hl(val)
+  local low = vim.trim((val or ""):gsub("`", ""):gsub("%*", "")):lower()
+  if low == "blocked" then
+    return "BlueAttention"
+  elseif low == "review" then
+    return "BlueReview"
+  elseif low == "running" then
+    return "BlueRunning"
+  elseif low == "ready" then
+    return "BlueReady"
+  elseif low == "done" or low == "cancelled" then
+    return "BlueClosed"
+  end
+  return "BlueFieldLabel"
+end
+
+local function decorate_board_buffer(buf)
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  if not name or name == "" then
+    return
+  end
+  local norm = vim.fs.normalize(vim.fn.fnamemodify(name, ":p"))
+  if not (norm:match("/%.coworkers/tasks/[^/]+/state%.md$") or norm:match("/%.coworkers/tasks/[^/]+/history%.md$")) then
+    return
+  end
+
+  vim.api.nvim_buf_clear_namespace(buf, BOARD_DECOR_NS, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+
+  local function mark(lidx, s_col, e_col, hl)
+    if s_col < e_col and e_col <= #lines[lidx + 1] then
+      pcall(vim.api.nvim_buf_set_extmark, buf, BOARD_DECOR_NS, lidx, s_col, {
+        end_col = e_col,
+        hl_group = hl,
+        priority = 200,
+      })
+    end
+  end
+
+  for i, line in ipairs(lines) do
+    local lidx = i - 1
+    -- Key-value bullets under ## Current state: - State:, - Stage:, - Next:, - Blocked by / Unblock:
+    local label_end, key, rest = line:match("^(%s*%-%s+[%*]*([A-Za-z][A-Za-z /]+)[%*]*:)(.*)$")
+    if label_end and key then
+      local key_low = vim.trim(key):lower()
+      local val_start = #label_end
+      local trimmed_rest = vim.trim(rest or "")
+      if key_low == "state" or key_low == "status" then
+        mark(lidx, 0, val_start, "BlueFieldLabel")
+        if trimmed_rest ~= "" then
+          mark(lidx, val_start, #line, state_value_hl(trimmed_rest))
+        end
+      elseif key_low == "stage" then
+        mark(lidx, 0, val_start, "BlueFieldLabel")
+        if trimmed_rest ~= "" then
+          mark(lidx, val_start, #line, "BlueStageValue")
+        end
+      elseif key_low == "next" then
+        mark(lidx, 0, val_start, "BlueFieldLabel")
+        if trimmed_rest ~= "" then
+          mark(lidx, val_start, #line, "BlueNextValue")
+        end
+      elseif key_low == "blocked by / unblock" or key_low == "blocked by" then
+        mark(lidx, 0, val_start, "BlueFieldLabel")
+        if trimmed_rest ~= "" then
+          mark(lidx, val_start, #line, "BlueAttention")
+        end
+      end
+    else
+      -- Handoff / Decision entry metadata: - YYYY-MM-DD HH:MM <actor> — ...
+      local meta = line:match("^(%s*%-%s+%d%d%d%d%-%d%d%-%d%d%s+%d%d:%d%d%s+.-%s+—)")
+      if not meta then
+        meta = line:match("^(%s*%-%s+%d%d%d%d%-%d%d%-%d%d%s+%d%d:%d%d%s+.-%s+%-%-)")
+      end
+      if meta then
+        mark(lidx, 0, #meta, "BlueHandoffMeta")
+      end
+    end
+  end
 end
 
 local protect_group = vim.api.nvim_create_augroup("BlueProtectState", { clear = true })
@@ -237,6 +355,15 @@ vim.api.nvim_create_autocmd("FileType", {
     if ft == "markdown" or ft == "diff" or ft == "lua" or ft == "c" or ft == "vim" then
       pcall(vim.treesitter.start, ev.buf)
     end
+    apply_view_margins(ev.buf, win)
+    decorate_board_buffer(ev.buf)
+  end,
+})
+vim.api.nvim_create_autocmd({ "BufWinEnter", "BufReadPost", "TextChanged" }, {
+  group = ft_ux_group,
+  callback = function(ev)
+    apply_view_margins(ev.buf, vim.api.nvim_get_current_win())
+    decorate_board_buffer(ev.buf)
   end,
 })
 

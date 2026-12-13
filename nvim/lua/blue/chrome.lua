@@ -61,6 +61,26 @@ function M.get_open_tabs()
   return state.open_tabs
 end
 
+function M.seed_active_tabs(data, explicit_task)
+  state.open_tabs = {}
+  if data then
+    for _, t in ipairs(data.attention or {}) do
+      if #state.open_tabs < MAX_TABS then
+        M.ensure_tab(t.task)
+      end
+    end
+    for _, t in ipairs(data.active or {}) do
+      if #state.open_tabs < MAX_TABS then
+        M.ensure_tab(t.task)
+      end
+    end
+  end
+  if explicit_task and explicit_task ~= "" then
+    M.ensure_tab(explicit_task)
+  end
+  pcall(vim.cmd, "redrawtabline")
+end
+
 function M.ensure_tab(task_id)
   if not task_id or task_id == "" then
     return
@@ -202,11 +222,11 @@ function M.winbar()
   local buf = vim.api.nvim_get_current_buf()
   local badge
   if vim.b[buf].blue_protected or coord.is_readonly() or vim.bo[buf].buftype ~= "" then
-    badge = "%#BlueMuted# [READ-ONLY · q quit · Esc rail] %#WinBar#"
+    badge = "%#BlueMuted# [READ-ONLY] %#WinBar#"
   elseif vim.b[buf].blue_edit_mode == true then
-    badge = "%#BlueEditBadge# [EDIT · <C-s> save&view · <Space>e view] %#WinBar#"
+    badge = "%#BlueEditBadge# [EDIT · Ctrl+S save] %#WinBar#"
   else
-    badge = "%#BlueViewBadge# [VIEW · e edit · q quit] %#WinBar#"
+    badge = "%#BlueViewBadge# [VIEW] %#WinBar#"
   end
 
   return left .. "%=" .. badge
@@ -226,7 +246,7 @@ function M.statusline()
   end
   local wrap_tag = vim.wo.wrap and " [WRAP]" or ""
   return string.format(
-    "%s blue-ui%s | host: %s | CAS: %s | Ctrl+P: run | Tab: switch | Esc: rail | q: quit %%=%%l:%%c/%%L ",
+    "%s blue-ui%s | host: %s | CAS: %s | Ctrl+P: run | Tab: switch | Esc: rail | e: edit | q: quit %%=%%l:%%c/%%L ",
     mode_pill,
     wrap_tag,
     escape_stl(host_label()),

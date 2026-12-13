@@ -210,6 +210,8 @@ local r1 = sidebar.build_render(parsed, {{ root = root, selected_task = "api_ref
 local joined = table.concat(r1.lines, "\\n")
 assert(joined:find("Search or run", 1, true) ~= nil)
 assert(joined:find("SPACES / TASKS", 1, true) ~= nil)
+assert(joined:find("stages/", 1, true) ~= nil, "expanded selected task should display stages/ subdir")
+assert(joined:find("01_plan", 1, true) ~= nil, "expanded selected task should list stage plan")
 assert(joined:find("AGENTS / QUEUE", 1, true) ~= nil)
 assert(joined:find("Needs you (1)", 1, true) ~= nil)
 assert(joined:find("Working (1)", 1, true) ~= nil)
@@ -315,25 +317,45 @@ end, 20)
 assert(ok_wait, "sidebar did not finish initial load")
 
 local st = sidebar.get_state()
+-- Global statusline, Closed collapsed by default, active-only tab scoping
+assert(vim.o.laststatus == 3, "laststatus must be 3 (single global bottom bar)")
+assert(st.closed_expanded == false, "Closed section must start collapsed by default")
+local init_tabs = chrome.get_open_tabs()
+local tab_set = {{}}
+for _, tid in ipairs(init_tabs) do tab_set[tid] = true end
+assert(tab_set["api_refactor"] and tab_set["wt_alpha"], "active/attention tasks should seed tabline")
+assert(not tab_set["old_done"] and not tab_set["legacy_done"], "closed/archived tasks must not pre-populate tabline")
+
 -- Focus remains on sidebar, cursor is on api_refactor row, and right pane auto-opened state.md
 assert(vim.api.nvim_get_current_win() == st.win, "focus should stay on sidebar after initial open")
 local cur_line = vim.api.nvim_win_get_cursor(st.win)[1]
 local cur_item = st.line_map[cur_line]
-assert(cur_item and cur_item.kind == "task" and cur_item.task.task == "api_refactor", "cursor should start on api_refactor")
+assert(cur_item and (cur_item.kind == "task" or cur_item.kind == "space_task") and cur_item.task.task == "api_refactor", "cursor should start on api_refactor")
 
--- Mouse bindings exist on sidebar buffer
+-- Mouse & 1/2/3/o rail keymaps + global <leader>1/2/3 keymaps
 assert(vim.fn.maparg("<LeftRelease>", "n", false, true).lhs ~= nil, "<LeftRelease> must be bound")
 assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMouse> must be bound")
+for _, k in ipairs({{ "1", "2", "3", "o" }}) do
+  assert(vim.fn.maparg(k, "n", false, true).lhs ~= nil, "rail keymap missing: " .. k)
+end
+for _, gk in ipairs({{ " 1", " 2", " 3" }}) do
+  assert(vim.fn.maparg(gk, "n", false, true).lhs ~= nil, "global mode keymap missing: " .. gk)
+end
 
--- Toggle focus moves to right pane showing state.md with wrap, linebreak, swapfile=false, and q mapped
+-- Toggle focus moves to right pane showing state.md with clean Markdown [VIEW] margins, wrap, swapfile=false, q mapped, and board extmarks
 sidebar.toggle_focus()
 local rwin = vim.api.nvim_get_current_win()
 assert(rwin ~= st.win, "toggle_focus should move to right pane")
 local rbuf = vim.api.nvim_win_get_buf(rwin)
 assert(vim.api.nvim_buf_get_name(rbuf):match("/%.coworkers/tasks/api_refactor/state%.md$"), "right pane should auto-open state.md")
-assert(vim.wo[rwin].wrap == true and vim.wo[rwin].linebreak == true, "state.md must have soft wrap enabled")
+assert(vim.wo[rwin].wrap == true and vim.wo[rwin].linebreak == true and vim.wo[rwin].breakindentopt == "shift:2", "state.md must have soft wrap + hanging indent")
+assert(vim.wo[rwin].number == false and vim.wo[rwin].signcolumn == "no", "Markdown [VIEW] must hide line numbers and signcolumn")
 assert(vim.bo[rbuf].swapfile == false, "protected state.md must disable swapfile")
 assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "protected state.md must map q back to sidebar")
+local decor_ns = vim.api.nvim_get_namespaces()["blue_board_decor"]
+assert(decor_ns ~= nil, "blue_board_decor namespace must exist")
+local decor_marks = vim.api.nvim_buf_get_extmarks(rbuf, decor_ns, 0, -1, {{}})
+assert(#decor_marks >= 4, "state.md must have State/Stage/Next/Handoff extmarks, got " .. #decor_marks)
 
 -- Toggle focus returns to sidebar
 sidebar.toggle_focus()
@@ -355,11 +377,15 @@ assert(st.help_win and vim.api.nvim_win_is_valid(st.help_win), "help float shoul
 sidebar.open_help()
 assert(st.help_win == nil, "second open_help should close help float")
 
--- Dark-series palette: no cterm.reverse or glaring white/neon backgrounds
+-- Dark-series palette: no cterm.reverse or glaring white/neon backgrounds, and legible muted contrast
 for _, grp in ipairs({{ "StatusLine", "TabLine", "TabLineFill", "WinBar", "RenderMarkdownCode", "RenderMarkdownCodeInline", "RenderMarkdownH1Bg", "Visual", "Pmenu" }}) do
   local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
   assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
   assert(hl.ctermbg ~= 15 and hl.ctermbg ~= 14 and hl.ctermbg ~= 10, grp .. " must not use glaring white/neon ctermbg")
+end
+for _, grp in ipairs({{ "BlueMuted", "BlueClosed", "BlueAge" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(hl.ctermfg and hl.ctermfg >= 245, grp .. " muted contrast too dim: " .. tostring(hl.ctermfg))
 end
 
 -- Top bar tabline & right-pane winbar & unified palette items
@@ -379,12 +405,14 @@ assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge"
 
 assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
 assert(vim.b[sbuf].blue_edit_mode == true)
+assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes", "[EDIT] mode restores line numbers and signcolumn")
 assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
 assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
 assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
 
 assert(blue.set_edit_mode(sbuf, false) == true, "set_edit_mode(false) returns to [VIEW]")
 assert(vim.b[sbuf].blue_edit_mode == false)
+assert(vim.wo[vim.api.nvim_get_current_win()].number == false and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "no", "[VIEW] mode hides line numbers and signcolumn again")
 assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode restores q mapping")
 
 vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/state.md"))
@@ -398,7 +426,21 @@ assert(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(st.log_win)):match("/r
 assert(sidebar.toggle_log_split() == false, "second toggle_log_split should close log split")
 assert(st.log_win == nil, "log_win should be cleared")
 
--- Archived README-only task opens its README.md cleanly
+-- Clicking/opening stage file node under SPACES / TASKS opens stages/01_plan.md
+local stage_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "01_plan.md" then
+    stage_line = lnum
+    break
+  end
+end
+assert(stage_line ~= nil, "01_plan.md should appear under expanded SPACES / TASKS tree")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ stage_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/api_refactor/stages/01_plan%.md$"), "activating stage node should open stage plan")
+
+-- Archived README-only task opens its README.md cleanly and is added to tabline only on explicit open
 st.closed_expanded = true
 sidebar.render()
 local arc_line = nil

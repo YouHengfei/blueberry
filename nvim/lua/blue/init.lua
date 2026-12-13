@@ -43,6 +43,25 @@ local function is_viewer_eligible(buf)
   return true
 end
 
+local PROSE_FTS = { markdown = true, text = true, log = true, diff = true }
+
+local function sync_window_margins(buf, edit_enabled)
+  local ft = vim.bo[buf].filetype
+  if not PROSE_FTS[ft] then
+    return
+  end
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_buf(w) == buf then
+      local cfg = vim.api.nvim_win_get_config(w)
+      if cfg.relative == "" then
+        vim.wo[w].number = edit_enabled
+        vim.wo[w].relativenumber = false
+        vim.wo[w].signcolumn = edit_enabled and "yes" or "no"
+      end
+    end
+  end
+end
+
 function M.set_edit_mode(buf, enabled)
   buf = buf or vim.api.nvim_get_current_buf()
   if not is_viewer_eligible(buf) then
@@ -82,6 +101,7 @@ function M.set_edit_mode(buf, enabled)
       vim.notify("blue: [VIEW] mode (q to quit)", vim.log.levels.INFO)
     end, map_opts)
 
+    sync_window_margins(buf, true)
     pcall(vim.cmd, "redrawstatus")
     return true
   end
@@ -111,6 +131,7 @@ function M.set_edit_mode(buf, enabled)
     end
   end
 
+  sync_window_margins(buf, false)
   pcall(vim.cmd, "redrawstatus")
   return true
 end
@@ -246,6 +267,9 @@ function M.setup(opts)
   vim.keymap.set("n", "<leader>ff", M.pick_files, { silent = true, desc = "Blue: Find files" })
   vim.keymap.set("n", "<leader>fg", M.grep_files, { silent = true, desc = "Blue: git grep" })
   vim.keymap.set("n", "<leader>b", sidebar.toggle_rail, { silent = true, desc = "Blue: Toggle left rail" })
+  vim.keymap.set("n", "<leader>1", function() sidebar.switch_mode("board") end, { silent = true, desc = "Blue: Board mode" })
+  vim.keymap.set("n", "<leader>2", function() sidebar.switch_mode("files") end, { silent = true, desc = "Blue: Files mode" })
+  vim.keymap.set("n", "<leader>3", function() sidebar.switch_mode("changes") end, { silent = true, desc = "Blue: Changes mode" })
   vim.keymap.set("n", "<leader>d", sidebar.toggle_changes_mode, { silent = true, desc = "Blue: Toggle Changes/Diff" })
   vim.keymap.set("n", "<leader>e", function()
     local buf = vim.api.nvim_get_current_buf()

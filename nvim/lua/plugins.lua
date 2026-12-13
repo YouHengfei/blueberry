@@ -48,6 +48,7 @@ function M.setup(repo_nvim_dir)
         render_modes = { "n", "c", "t" },
         heading = { enabled = true },
         checkbox = { enabled = true },
+        sign = { enabled = false },
         pipe_table = {
           preset = "round",
           style = "full",
