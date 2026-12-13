@@ -1,0 +1,523 @@
+"""Tests for bin/blue-ui launcher and nvim/ pure-Lua cockpit (headless Neovim tests auto-skip if nvim < 0.10)."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "bin/blue-ui"
+NVIM_INIT = ROOT / "nvim/init.lua"
+HELPER = ROOT / "toolkit/general/tools/coord.py"
+
+spec = importlib.util.spec_from_file_location("coord_blue_ui", HELPER)
+coord = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(coord)
+
+
+def _nvim_version_tuple():
+    nvim = shutil.which("nvim")
+    if not nvim:
+        return None
+    try:
+        proc = subprocess.run([nvim, "--version"], capture_output=True, text=True, timeout=5)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    m = re.search(r"NVIM\s+v(\d+)\.(\d+)", proc.stdout)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)))
+
+
+NVIM_VER = _nvim_version_tuple()
+HAS_NVIM_010 = NVIM_VER is not None and (NVIM_VER[0] > 0 or NVIM_VER[1] >= 10)
+
+
+class BlueUILauncherTests(unittest.TestCase):
+    def test_expected_files_exist_and_launcher_executable(self):
+        self.assertTrue(LAUNCHER.is_file())
+        self.assertTrue(os.access(LAUNCHER, os.X_OK), "bin/blue-ui must be executable")
+        for rel in (
+            "nvim/init.lua",
+            "nvim/lua/plugins.lua",
+            "nvim/lazy-lock.json",
+            "nvim/lua/blue/init.lua",
+            "nvim/lua/blue/chrome.lua",
+            "nvim/lua/blue/coord.lua",
+            "nvim/lua/blue/sidebar.lua",
+            "nvim/lua/blue/watch.lua",
+            "nvim/lua/blue/health.lua",
+        ):
+            self.assertTrue((ROOT / rel).is_file(), rel)
+
+        lock = json.loads((ROOT / "nvim/lazy-lock.json").read_text(encoding="utf-8"))
+        for plugin in ("lazy.nvim", "render-markdown.nvim", "diffview.nvim", "mini.pick", "nvim-treesitter"):
+            self.assertIn(plugin, lock)
+            self.assertTrue(lock[plugin].get("commit"), f"{plugin} missing pinned commit")
+
+    def test_help_flag_and_missing_nvim_error(self):
+        help_res = subprocess.run([str(LAUNCHER), "--help"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        for flag in ("--root", "--task", "--popup", "--readonly", "--sync", "--no-plugins", "--ascii"):
+            self.assertIn(flag, help_res.stdout)
+
+        # Simulate PATH without nvim (keeping bash/readlink/dirname/head available via /usr/bin:/bin)
+        with tempfile.TemporaryDirectory(prefix="blue-no-nvim-") as tmp:
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("PATH", "TMUX")}
+            clean_env["PATH"] = f"{tmp}:/usr/bin:/bin"
+            if not (Path("/usr/bin/nvim").exists() or Path("/bin/nvim").exists()):
+                miss = subprocess.run([str(LAUNCHER)], env=clean_env, capture_output=True, text=True, timeout=5)
+                self.assertEqual(miss.returncode, 127)
+                self.assertIn("Neovim >= 0.10", miss.stderr)
+
+    @unittest.skipUnless(HAS_NVIM_010, "requires Neovim >= 0.10 on PATH")
+    def test_popup_falls_back_cleanly_outside_tmux(self):
+        env = dict(os.environ)
+        env.pop("TMUX", None)
+        with tempfile.TemporaryDirectory(prefix="blue-popup-fallback-") as tmp:
+            env["XDG_DATA_HOME"] = tmp
+            env["XDG_STATE_HOME"] = tmp
+            env["XDG_CACHE_HOME"] = tmp
+            res = subprocess.run(
+                [str(LAUNCHER), "--popup", "--no-plugins", "--", "--headless", "+qa"],
+                env=env, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("falling back to direct launch", res.stderr)
+
+
+@unittest.skipUnless(HAS_NVIM_010 and os.name == "posix", "requires Neovim >= 0.10 on POSIX")
+class BlueUIHeadlessNeovimTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="blue-ui-nvim-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name).resolve()
+        self.repo = self.base / "repo"
+        self.repo.mkdir()
+        self.xdg = self.base / "xdg"
+        self.xdg.mkdir()
+
+        # Initialize disposable Git repo + linked worktree
+        git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self._git(self.repo, git_env, "init", "-q", "--template=")
+        (self.repo / "app.py").write_text("print('hello')\n")
+        self._git(self.repo, git_env, "add", "app.py")
+        self._git(self.repo, git_env, "commit", "-qm", "init")
+        self.wt = self.base / "wt-alpha"
+        self._git(self.repo, git_env, "worktree", "add", "-qb", "task/wt_alpha", str(self.wt))
+
+        # Populate Blueberry coordination state
+        self.store = coord.Store(self.repo)
+        self.store.update("COWORKERS.md", "missing", (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text())
+        self.store.update(coord.SHARED, "missing", (ROOT / "toolkit/general/templates/SHARED.template.md").read_text())
+
+        self.store.init_task("api_refactor", "Refactor API", "planner/p1")
+        self.store.record_entry(
+            "api_refactor", "handoff", "executor/e1", "Hit schema mismatch",
+            state="blocked", next_action="planner/p1 — decide user_id type", blocker="schema mismatch",
+        )
+        self.store.init_task("wt_alpha", "Worktree feature", "planner/p1", workspace="../wt-alpha")
+        self.store.record_entry(
+            "wt_alpha", "handoff", "executor/e2", "Started worktree slice",
+            state="running", next_action="executor/e2 — finish tests",
+        )
+        self.store.init_task("old_done", "Completed task", "planner/p1")
+        self.store.close_task("old_done", "planner/p1", "Shipped cleanly")
+
+        # Add a stage plan, a run log, an active claim with a dead PID, and a README-only archived task
+        stage_file = self.repo / ".coworkers/tasks/api_refactor/stages/01_plan.md"
+        stage_file.write_text("# Stage 01\n")
+        run_log = self.repo / ".coworkers/tasks/api_refactor/runs/01/test.log"
+        run_log.parent.mkdir(parents=True, exist_ok=True)
+        run_log.write_text("line 1\n")
+        self.store.change_claim("claim", "api_refactor", "executor/e1", ("host/n0/gpu/0",), job="train", pid=999999)
+        legacy_dir = self.repo / ".coworkers/tasks/legacy_done"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "README.md").write_text("# legacy_done\n\nArchived summary.\n")
+
+    def _git(self, cwd, env, *args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgSign=false", "-c", f"core.hooksPath={os.devnull}", *args],
+            cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=15,
+        )
+
+    def _run_nvim_lua(self, lua_code, extra_env=None):
+        script = self.base / "probe.lua"
+        script.write_text(lua_code, encoding="utf-8")
+        env = dict(os.environ)
+        env.update({
+            "NVIM_APPNAME": "blue",
+            "BLUE_REPO_DIR": str(ROOT),
+            "BLUE_TARGET_ROOT": str(self.repo),
+            "BLUE_NO_PLUGINS": "1",
+            "XDG_DATA_HOME": str(self.xdg / "data"),
+            "XDG_STATE_HOME": str(self.xdg / "state"),
+            "XDG_CACHE_HOME": str(self.xdg / "cache"),
+        })
+        if extra_env:
+            env.update(extra_env)
+        proc = subprocess.run(
+            ["nvim", "--headless", "-u", str(NVIM_INIT), "--cmd", "set columns=120 lines=35", "-c", f"luafile {script}", "-c", "qa!"],
+            cwd=self.repo, env=env, capture_output=True, text=True, timeout=20,
+        )
+        return proc
+
+    def test_coord_sidebar_watch_protection_cas_and_health(self):
+        out_json = self.base / "result.json"
+        lua = f"""
+local coord = require("blue.coord")
+local sidebar = require("blue.sidebar")
+local watch = require("blue.watch")
+local health = require("blue.health")
+
+local root = coord.resolve_root({str(self.repo)!r})
+local parsed, perr = coord.fetch_status_sync(root)
+assert(perr == nil, "fetch_status_sync failed: " .. tostring(perr))
+assert(parsed.schema_version == 1, "expected schema_version == 1")
+assert(#parsed.attention == 1 and parsed.attention[1].task == "api_refactor")
+assert(#parsed.active == 1 and parsed.active[1].task == "wt_alpha")
+assert(#parsed.closed == 2, "expected 2 closed tasks (old_done + legacy_done)")
+assert(#parsed.claims == 1)
+
+-- Defensive workspace resolution
+local ws_cur = coord.resolve_workspace(root, "(current workspace)")
+assert(ws_cur.path == root and not ws_cur.is_worktree and ws_cur.warning == nil)
+local ws_wt = coord.resolve_workspace(root, "../wt-alpha")
+assert(ws_wt.path == {str(self.wt)!r} and ws_wt.is_worktree and ws_wt.warning == nil)
+local ws_bad = coord.resolve_workspace(root, "../does-not-exist")
+assert(ws_bad.path == root and not ws_bad.is_worktree and ws_bad.warning ~= nil)
+
+-- Canonical pickup prompt & single-line entry normalization
+local prompt = coord.build_pickup_prompt(parsed.attention[1])
+assert(prompt:find("Work on task api_refactor:", 1, true) ~= nil)
+assert(prompt:find("rev=", 1, true) ~= nil)
+local norm, nerr = coord.normalize_entry_text({{ "  line one $VAR  ", "  `backtick` line two  " }})
+assert(nerr == nil and norm == "line one $VAR `backtick` line two")
+
+-- Pure sidebar rendering (dual-section Cockpit v2 + expanded closed/claims)
+local r1 = sidebar.build_render(parsed, {{ root = root, selected_task = "api_refactor", closed_expanded = true, claims_expanded = true }}, 32)
+local joined = table.concat(r1.lines, "\\n")
+assert(joined:find("Search or run", 1, true) ~= nil)
+assert(joined:find("SPACES / TASKS", 1, true) ~= nil)
+assert(joined:find("stages/", 1, true) ~= nil, "expanded selected task should display stages/ subdir")
+assert(joined:find("01_plan", 1, true) ~= nil, "expanded selected task should list stage plan")
+assert(joined:find("AGENTS / QUEUE", 1, true) ~= nil)
+assert(joined:find("Needs you (1)", 1, true) ~= nil)
+assert(joined:find("Working (1)", 1, true) ~= nil)
+assert(joined:find("Closed (2)", 1, true) ~= nil)
+assert(joined:find("[BLK] api_refactor", 1, true) ~= nil)
+assert(joined:find("[RUN] wt_alpha", 1, true) ~= nil)
+assert(joined:find("[DON] old_done", 1, true) ~= nil)
+assert(joined:find("[ARC] legacy_done", 1, true) ~= nil)
+assert(joined:find("CLAIMS (1)", 1, true) ~= nil)
+assert(joined:find("[STALE?]", 1, true) ~= nil)
+assert(#r1.highlights > 0)
+
+-- Live sidebar open & extmarks
+sidebar.open(root, "api_refactor")
+local st = sidebar.get_state()
+assert(st.buf and vim.api.nvim_buf_is_valid(st.buf))
+
+-- Read-only buffer protection on all 4 coord-managed files + runs/**, while stages/*.md stays editable
+local function check_ro(rel, expect_ro)
+  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. rel))
+  local b = vim.api.nvim_get_current_buf()
+  assert(vim.bo[b].modifiable == (not expect_ro), rel .. " modifiable mismatch")
+  assert(vim.bo[b].readonly == expect_ro, rel .. " readonly mismatch")
+end
+check_ro("COWORKERS.md", true)
+check_ro(".coworkers/shared/README.md", true)
+check_ro(".coworkers/tasks/README.md", true)
+check_ro(".coworkers/tasks/api_refactor/state.md", true)
+check_ro(".coworkers/tasks/api_refactor/runs/01/test.log", true)
+check_ro(".coworkers/tasks/api_refactor/stages/01_plan.md", false)
+
+-- Watch signature detects state.md mutation & new tasks
+local sig1 = watch.compute_signature(root)
+
+-- CAS handoff via --msg-file - (preserves $VAR & backticks) + stale exit 3 detection
+local rev0 = parsed.attention[1].board_revision
+local ok_res = coord.handoff(root, {{
+  task = "api_refactor",
+  by = "user/blue-ui",
+  expected = rev0,
+  msg = "Keep $VAR and `ticks` verbatim",
+}})
+assert(ok_res.ok == true and ok_res.exit_code == 0, "handoff failed: " .. tostring(ok_res.error))
+local stale_res = coord.handoff(root, {{
+  task = "api_refactor",
+  by = "user/blue-ui",
+  expected = rev0,
+  msg = "Stale write",
+}})
+assert(stale_res.ok == false and stale_res.exit_code == 3, "expected exit 3 on stale CAS")
+
+local sig2 = watch.compute_signature(root)
+assert(sig1 ~= sig2, "watch signature should change after handoff")
+
+-- Health check runs without Lua error
+local h_ok, h_err = pcall(health.check)
+assert(h_ok, "health.check failed: " .. tostring(h_err))
+
+vim.fn.writefile({{ vim.json.encode({{ status = "ok", rev = ok_res.data.revision }}) }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertTrue(out_json.is_file(), f"probe did not write result: {proc.stderr}")
+        self.assertEqual(json.loads(out_json.read_text())["status"], "ok")
+        board_text = (self.repo / ".coworkers/tasks/api_refactor/state.md").read_text()
+        self.assertIn("Keep $VAR and `ticks` verbatim", board_text)
+
+    def test_readonly_mode_blocks_writes_and_protects_buffers(self):
+        out_json = self.base / "ro.json"
+        lua = f"""
+local coord = require("blue.coord")
+local root = coord.resolve_root({str(self.repo)!r})
+local res = coord.handoff(root, {{ task = "api_refactor", msg = "should fail" }})
+assert(res.ok == false and res.kind == "readonly")
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
+local b = vim.api.nvim_get_current_buf()
+assert(vim.bo[b].modifiable == false and vim.bo[b].readonly == true)
+vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua, extra_env={"BLUE_READONLY": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out_json.read_text().strip(), "OK")
+
+    def test_ux_autopen_wrap_mouse_diff_help_and_focus(self):
+        out_json = self.base / "ux.json"
+        lua = f"""
+local blue = require("blue")
+local chrome = require("blue.chrome")
+local coord = require("blue.coord")
+local sidebar = require("blue.sidebar")
+local root = coord.resolve_root({str(self.repo)!r})
+
+-- Responsive width breakpoints
+assert(sidebar.sidebar_width(80) == 0, "narrow <90 cols must auto-hide rail")
+assert(sidebar.sidebar_width(100) == 26, "medium 90..119 cols must use 26")
+assert(sidebar.sidebar_width(130) == 32, "wide >=120 cols must use 32")
+
+sidebar.open(root, "api_refactor")
+local ok_wait = vim.wait(3000, function()
+  local st = sidebar.get_state()
+  return st.data ~= nil and st.initial_loaded == true
+end, 20)
+assert(ok_wait, "sidebar did not finish initial load")
+
+local st = sidebar.get_state()
+-- Global statusline, no swapfiles, Closed collapsed by default, active-only tab scoping
+assert(vim.o.laststatus == 3, "laststatus must be 3 (single global bottom bar)")
+assert(vim.o.swapfile == false, "swapfile must be disabled globally to prevent E325")
+assert(st.closed_expanded == false, "Closed section must start collapsed by default")
+local init_tabs = chrome.get_open_tabs()
+local tab_set = {{}}
+for _, tid in ipairs(init_tabs) do tab_set[tid] = true end
+assert(tab_set["api_refactor"] and tab_set["wt_alpha"], "active/attention tasks should seed tabline")
+assert(not tab_set["old_done"] and not tab_set["legacy_done"], "closed/archived tasks must not pre-populate tabline")
+
+-- Focus remains on sidebar, cursor is on api_refactor row, and right pane auto-opened state.md
+assert(vim.api.nvim_get_current_win() == st.win, "focus should stay on sidebar after initial open")
+local cur_line = vim.api.nvim_win_get_cursor(st.win)[1]
+local cur_item = st.line_map[cur_line]
+assert(cur_item and (cur_item.kind == "task" or cur_item.kind == "space_task") and cur_item.task.task == "api_refactor", "cursor should start on api_refactor")
+
+-- Mouse & 1/2/3/o rail keymaps + global <leader>1/2/3 keymaps
+assert(vim.fn.maparg("<LeftRelease>", "n", false, true).lhs ~= nil, "<LeftRelease> must be bound")
+assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMouse> must be bound")
+for _, k in ipairs({{ "1", "2", "3", "o", "za", "zo", "zc", "<Left>", "<Right>", "g", "H" }}) do
+  assert(vim.fn.maparg(k, "n", false, true).lhs ~= nil, "rail keymap missing: " .. k)
+end
+assert(vim.fn.maparg("<Space>", "n", false, true).lhs == nil, "sidebar must not map <Space> alone (conflicts with <leader>)")
+for _, gk in ipairs({{ " 1", " 2", " 3" }}) do
+  assert(vim.fn.maparg(gk, "n", false, true).lhs ~= nil, "global mode keymap missing: " .. gk)
+end
+
+-- Toggle focus moves to right pane showing state.md with clean Markdown [VIEW] margins, wrap, swapfile=false, q mapped, and board extmarks
+sidebar.toggle_focus()
+local rwin = vim.api.nvim_get_current_win()
+assert(rwin ~= st.win, "toggle_focus should move to right pane")
+local rbuf = vim.api.nvim_win_get_buf(rwin)
+assert(vim.api.nvim_buf_get_name(rbuf):match("/%.coworkers/tasks/api_refactor/state%.md$"), "right pane should auto-open state.md")
+assert(vim.wo[rwin].wrap == true and vim.wo[rwin].linebreak == true and vim.wo[rwin].breakindentopt == "shift:2", "state.md must have soft wrap + hanging indent")
+assert(vim.wo[rwin].number == false and vim.wo[rwin].signcolumn == "no" and vim.wo[rwin].statuscolumn == "  ", "Markdown [VIEW] must hide margins and add 2-space left padding")
+assert(vim.bo[rbuf].swapfile == false, "protected state.md must disable swapfile")
+assert(chrome.winbar():find("%#BlueAttention#", 1, true) ~= nil, "winbar should color-code blocked state with BlueAttention")
+assert(st.current_file == vim.fs.normalize(root .. "/.coworkers/tasks/api_refactor/state.md"), "sidebar should track current_file")
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "protected state.md must map q back to sidebar")
+local decor_ns = vim.api.nvim_get_namespaces()["blue_board_decor"]
+assert(decor_ns ~= nil, "blue_board_decor namespace must exist")
+local decor_marks = vim.api.nvim_buf_get_extmarks(rbuf, decor_ns, 0, -1, {{}})
+assert(#decor_marks >= 4, "state.md must have State/Stage/Next/Handoff extmarks, got " .. #decor_marks)
+
+-- Toggle focus returns to sidebar
+sidebar.toggle_focus()
+assert(vim.api.nvim_get_current_win() == st.win, "second toggle_focus should return to sidebar")
+
+-- Pure-Lua diff opens a read-only ft=diff scratch buffer (not :terminal) with g/H scope bindings + smart scope detection
+local clean_scope = sidebar.choose_default_diff_scope(root)
+assert(clean_scope == "history" or clean_scope == "branch" or clean_scope == "working", "unexpected default diff scope: " .. tostring(clean_scope))
+sidebar.open_diff_for_task(nil, "history")
+local dwin = vim.api.nvim_get_current_win()
+local dbuf = vim.api.nvim_win_get_buf(dwin)
+assert(vim.bo[dbuf].buftype == "nofile", "pure-Lua diff must use nofile scratch buffer, not terminal")
+assert(vim.bo[dbuf].filetype == "diff", "pure-Lua diff must set filetype=diff")
+assert(vim.bo[dbuf].modifiable == false, "pure-Lua diff must be read-only")
+assert(vim.fn.maparg("g", "n", false, true).lhs ~= nil, "diff buffer must bind g for scope picker")
+assert(vim.fn.maparg("H", "n", false, true).lhs ~= nil, "diff buffer must bind H for commit history")
+local dlines = vim.api.nvim_buf_get_lines(dbuf, 0, -1, false)
+assert(#dlines >= 3, "pure-Lua history diff should include header + commit log")
+
+-- Help float opens and toggles closed cleanly
+sidebar.open_help()
+assert(st.help_win and vim.api.nvim_win_is_valid(st.help_win), "help float should open")
+sidebar.open_help()
+assert(st.help_win == nil, "second open_help should close help float")
+
+-- Dark-series palette: no cterm.reverse or glaring white/neon backgrounds, and legible muted contrast
+for _, grp in ipairs({{ "StatusLine", "TabLine", "TabLineFill", "WinBar", "RenderMarkdownCode", "RenderMarkdownCodeInline", "RenderMarkdownH1Bg", "Visual", "Pmenu" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
+  assert(hl.ctermbg ~= 15 and hl.ctermbg ~= 14 and hl.ctermbg ~= 10, grp .. " must not use glaring white/neon ctermbg")
+end
+for _, grp in ipairs({{ "BlueMuted", "BlueClosed", "BlueAge" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(hl.ctermfg and hl.ctermfg >= 245, grp .. " muted contrast too dim: " .. tostring(hl.ctermfg))
+end
+local wb_hl = vim.api.nvim_get_hl(0, {{ name = "WinBar", link = false }})
+assert(wb_hl.underline == true and wb_hl.ctermbg and wb_hl.ctermbg >= 237, "WinBar must be visually separated with underline and elevated bg")
+local attn_hl = vim.api.nvim_get_hl(0, {{ name = "BlueAttention", link = false }})
+assert(attn_hl.ctermfg == 203, "BlueAttention should use vibrant coral-red (ctermfg=203)")
+local cf_hl = vim.api.nvim_get_hl(0, {{ name = "BlueCurrentFile", link = false }})
+assert(cf_hl.ctermfg == 255 and cf_hl.bold == true, "BlueCurrentFile should be bold white (ctermfg=255)")
+for _, grp in ipairs({{ "DiffAdd", "DiffDelete", "diffAdded", "diffRemoved" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(hl.bg ~= nil and hl.ctermbg ~= nil, grp .. " must define dark diff background")
+  assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
+end
+
+-- Top bar tabline & right-pane winbar & unified palette items
+local tl = chrome.tabline()
+assert(tl:find("api_refactor", 1, true) ~= nil, "tabline should show open task tab")
+assert(tl:find("[Board]", 1, true) ~= nil and tl:find("[Files]", 1, true) ~= nil and tl:find("[Changes]", 1, true) ~= nil, "tabline should show mode pills")
+local pitems = chrome.build_palette_items()
+assert(#pitems >= 10, "command palette should include tasks and actions")
+
+-- Viewer-First Mode round-trip on editable stage file + refusal on protected state.md
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/stages/01_plan.md"))
+local sbuf = vim.api.nvim_get_current_buf()
+assert(vim.bo[sbuf].modifiable == true, "editable stage file keeps modifiable=true")
+assert(vim.b[sbuf].blue_edit_mode == false, "editable file starts in [VIEW] mode")
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode maps q to quit")
+assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge")
+
+assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
+assert(vim.b[sbuf].blue_edit_mode == true)
+assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "", "[EDIT] mode restores line numbers/signcolumn and clears padding")
+assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
+assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
+assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
+
+assert(blue.set_edit_mode(sbuf, false) == true, "set_edit_mode(false) returns to [VIEW]")
+assert(vim.b[sbuf].blue_edit_mode == false)
+assert(vim.wo[vim.api.nvim_get_current_win()].number == false and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "no" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "  ", "[VIEW] mode hides margins and restores left padding")
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode restores q mapping")
+
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/state.md"))
+local pbuf = vim.api.nvim_get_current_buf()
+assert(blue.set_edit_mode(pbuf, true) == false, "protected state.md must refuse [EDIT] mode")
+
+-- Bottom ~25% log split opens alongside state.md and toggles closed cleanly
+assert(sidebar.toggle_log_split() == true, "toggle_log_split should open runs/ log split")
+assert(st.log_win and vim.api.nvim_win_is_valid(st.log_win), "log_win should be valid")
+assert(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(st.log_win)):match("/runs/01/test%.log$"), "log split should open newest run log")
+assert(sidebar.toggle_log_split() == false, "second toggle_log_split should close log split")
+assert(st.log_win == nil, "log_win should be cleared")
+
+-- Folding & unfolding stages/ hides and reveals stage files cleanly
+local toggle_st_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "toggle_stages" and item.task and item.task.task == "api_refactor" then
+    toggle_st_line = lnum
+    break
+  end
+end
+assert(toggle_st_line ~= nil, "stages/ header must be foldable (kind=toggle_stages)")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+local has_stage_after_fold = false
+for _, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "01_plan.md" then has_stage_after_fold = true end
+end
+assert(not has_stage_after_fold, "folding stages/ must hide 01_plan.md")
+vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+
+-- Clicking/opening stage file node under SPACES / TASKS opens stages/01_plan.md
+local stage_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "01_plan.md" then
+    stage_line = lnum
+    break
+  end
+end
+assert(stage_line ~= nil, "01_plan.md should appear under expanded SPACES / TASKS tree")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ stage_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/api_refactor/stages/01_plan%.md$"), "activating stage node should open stage plan")
+
+-- Archived README-only task opens its README.md cleanly and is added to tabline only on explicit open
+st.closed_expanded = true
+sidebar.render()
+local arc_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "task" and item.task.task == "legacy_done" then
+    arc_line = lnum
+    break
+  end
+end
+assert(arc_line ~= nil, "legacy_done should appear when CLOSED is expanded")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ arc_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/legacy_done/README%.md$"), "archived task should open README.md")
+
+-- Diff-mode windows enforce hybrid wrap (wrap=true for Markdown, wrap=false for code), no folds, no conceal drift, and muted tints/filler
+assert(vim.opt.fillchars:get().diff ~= nil and vim.opt.fillchars:get().diff ~= "-", "fillchars.diff must override default '-' filler")
+local da_hl = vim.api.nvim_get_hl(0, {{ name = "DiffAdd", link = false }})
+assert(da_hl.bg == 0x1a2f23 and da_hl.fg == nil, "DiffAdd must use muted #1a2f23 without fg override")
+local ddim_hl = vim.api.nvim_get_hl(0, {{ name = "DiffviewDiffDeleteDim", link = false }})
+assert(ddim_hl.fg == 0x2a2f3a, "DiffviewDiffDeleteDim must be dimmed")
+
+local dw = vim.api.nvim_get_current_win()
+vim.wo[dw].diff = true
+_G.BlueApplyDiffWindowOpts(dw)
+assert(vim.wo[dw].wrap == true and vim.wo[dw].foldenable == false and vim.wo[dw].conceallevel == 0, "Markdown diff window must wrap without folds or conceal drift")
+assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
+_G.BlueApplyDiffWindowOpts(dw)
+assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true, "code diff window must disable wrap while keeping line numbers")
+vim.wo[dw].diff = false
+
+vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(out_json.read_text().strip(), "OK")
+
+
+if __name__ == "__main__":
+    unittest.main()

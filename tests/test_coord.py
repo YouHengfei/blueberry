@@ -606,11 +606,19 @@ class CoordinationTests(unittest.TestCase):
         (only_rec / "README.md").write_bytes(b"\xffARCHIVE_ONLY")
         summary = self.store.status()
         by_id = {t["task"]: t for t in summary["tasks"]}
+        self.assertNotIn("archive_only", by_id)
+        self.assertEqual(summary["closed_tasks"], 1)
         self.assertEqual(by_id["styled_board"]["state"], "running")
         self.assertEqual(by_id["styled_board"]["stage"], "02_bisect")
         self.assertEqual(by_id["styled_board"]["next"], "`Executor` — run canary")
         self.assertEqual(by_id["backtick_state"]["state"], "review")
         self.assertEqual(by_id["backtick_state"]["next"], "**important** verify diff")
+
+        all_summary = self.store.status(include_closed=True)
+        all_by_id = {t["task"]: t for t in all_summary["tasks"]}
+        self.assertIn("archive_only", all_by_id)
+        self.assertEqual(all_by_id["archive_only"]["state"], "archived")
+        self.assertTrue(all_by_id["archive_only"].get("archived_only"))
 
     def test_init_task_and_fork_task_solo_mode(self):
         coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
@@ -1180,6 +1188,88 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(by_path[".coworkers/tools/README.md"], "upstream_only")
         self.assertEqual(by_path[".agents/skills/fork-task/SKILL.md"], "both_modified")
         self.assertEqual(by_path[".coworkers/WORKFLOW.md"], "missing_local")
+
+    def test_modular_coord_lib_spec_import_and_install_diff_discovery(self):
+        # Verify dynamic spec_from_file_location import works without pre-populating sys.path.
+        probe = (
+            "import importlib.util, sys; "
+            "from pathlib import Path; "
+            f"helper = Path({str(HELPER)!r}); "
+            "sys.path = [p for p in sys.path if Path(p).resolve() != helper.parent.resolve()]; "
+            "spec = importlib.util.spec_from_file_location('coord_probe', helper); "
+            "mod = importlib.util.module_from_spec(spec); "
+            "spec.loader.exec_module(mod); "
+            "assert hasattr(mod, 'Store') and hasattr(mod, 'CoordinationError'); "
+            "assert hasattr(mod, 'parse_claims') and hasattr(mod, 'render_claims'); "
+            "print('OK')"
+        )
+        proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "OK")
+
+        # Legacy single-file install (no coord_lib/) with v0.1.0-style manifest flags missing coord_lib/*.py.
+        tools_dir = self.root / ".coworkers/tools"
+        tools_dir.mkdir(parents=True, exist_ok=True)
+        (tools_dir / "coord.py").write_bytes(HELPER.read_bytes())
+        manifest = {
+            "schema_version": 1,
+            "files": {
+                ".coworkers/tools/coord.py": {
+                    "source": "toolkit/general/tools/coord.py",
+                    "sha256": hashlib.sha256(HELPER.read_bytes()).hexdigest(),
+                },
+            },
+        }
+        manifest_path = self.root / ".coworkers/install-manifest.json"
+        manifest_path.write_text(json.dumps(manifest))
+
+        diff_manifest = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_manifest.returncode, 0, diff_manifest.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(diff_manifest.stdout)["files"]}
+        self.assertEqual(by_path[".coworkers/tools/coord.py"], "unchanged")
+        self.assertEqual(by_path[".coworkers/tools/coord_lib/__init__.py"], "missing_local")
+        self.assertEqual(by_path[".coworkers/tools/coord_lib/store.py"], "missing_local")
+
+        # Also check no-manifest default_pairs discovery.
+        manifest_path.unlink()
+        diff_no_manifest = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_no_manifest.returncode, 0, diff_no_manifest.stderr)
+        by_path2 = {item["path"]: item["status"] for item in json.loads(diff_no_manifest.stdout)["files"]}
+        self.assertEqual(by_path2[".coworkers/tools/coord_lib/__init__.py"], "missing_local")
+
+        # Copying full toolkit/general/tools resolves all coord_lib modules to unchanged.
+        import shutil
+        shutil.rmtree(tools_dir)
+        shutil.copytree(ROOT / "toolkit/general/tools", tools_dir)
+        diff_after = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_after.returncode, 0, diff_after.stderr)
+        by_path3 = {item["path"]: item["status"] for item in json.loads(diff_after.stdout)["files"]}
+        self.assertEqual(by_path3[".coworkers/tools/coord.py"], "unchanged")
+        self.assertEqual(by_path3[".coworkers/tools/coord_lib/__init__.py"], "unchanged")
+        self.assertEqual(by_path3[".coworkers/tools/coord_lib/cli.py"], "unchanged")
+
+    def test_status_json_includes_schema_version_workspace_and_revision(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        created = self.store.init_task(
+            "wt_status_task", "Verify status schema", "planner/p1", workspace="../wt-alpha"
+        )
+        expected_rev = created["revision"]
+
+        global_proc = self.cli("status")
+        self.assertEqual(global_proc.returncode, 0, global_proc.stderr)
+        global_data = json.loads(global_proc.stdout)
+        self.assertEqual(global_data["schema_version"], coord.STATUS_SCHEMA_VERSION)
+        row = next(t for t in global_data["tasks"] if t["task"] == "wt_status_task")
+        self.assertEqual(row["workspace"], "../wt-alpha")
+        self.assertEqual(row["board_revision"], expected_rev)
+
+        scoped_proc = self.cli("status", "--task", "wt_status_task", "--role", "planner")
+        self.assertEqual(scoped_proc.returncode, 0, scoped_proc.stderr)
+        scoped_data = json.loads(scoped_proc.stdout)
+        self.assertEqual(scoped_data["schema_version"], coord.STATUS_SCHEMA_VERSION)
+        self.assertEqual(scoped_data["workspace"], "../wt-alpha")
+        self.assertEqual(scoped_data["board_revision"], expected_rev)
 
 
 if __name__ == "__main__":

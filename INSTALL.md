@@ -117,7 +117,7 @@ to create, merge or preserve:
 
 - Generic workflow assets: `COWORKERS.md`, `.coworkers/WORKFLOW.md`,
   `.coworkers/shared/README.md`, `.coworkers/tasks/README.md`, and
-  `.coworkers/tools/{coord.py,README.md}`.
+  `.coworkers/tools/{coord.py,coord_lib/,README.md}`.
 - Router destination: `AGENTS.md` by default. If `AGENTS.md` is already Git-tracked,
   **ask the user explicitly** before modifying it (since `info/exclude` cannot hide edits
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
@@ -230,7 +230,7 @@ Installed copies change only through this explicit comparison and merge flow:
      rename:* propose an additive merge (removing superseded `.pi/` or `local-tests-cleaner`
      copies only after approval so nothing loads twice).
 3. **Apply and record:** if upgrading from v2 during an approved paused-writer window,
-   copy updated `.coworkers/tools/coord.py`, verify `coord.py migrate-layout --dry-run`,
+   copy updated `.coworkers/tools/`, verify `coord.py migrate-layout --dry-run`,
    and run `coord.py migrate-layout --apply` (keep existing `local_tests/` paths in place
    by default unless `--move-local-tests` is explicitly approved). Preserve `COWORKERS.md`
    index entries, boards/claims, task records and unrelated harness files; update

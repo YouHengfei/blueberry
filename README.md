@@ -40,6 +40,10 @@ another agent runtime.
   any session to one task without loading unrelated boards, branch parallel tracks cleanly
   without touching the origin task, archive closed tasks in `.coworkers/tasks/README.md`,
   and clean `runs/` scratch explicitly while protecting registered `shared/` baselines.
+- **Optional isolated Neovim cockpit (`blue-ui`):** Inspect multiple tasks, rendered
+  `state.md` / `stages/*.md`, live `runs/*.log` tails, and side-by-side Git diffs over SSH
+  in either a plain terminal or a `tmux >= 3.2` popup—completely sandboxed via
+  `NVIM_APPNAME=blue` with zero impact on your personal Neovim config or adopting repos.
 
 ## Design philosophy
 
@@ -95,7 +99,7 @@ COWORKERS.md                         # Small project entry point & Active Task I
       history.md                     # Created on demand by compact-task (>15 handoffs)
       stages/NN_short_description.md # Optional stage plan, findings, review & deliverables
       runs/<run_id>/                 # Per-run scripts, raw logs, traces & scratch outputs
-  tools/{coord.py,README.md}         # Local standard-library coordination & migration helper
+  tools/{coord.py,coord_lib/,README.md} # Local standard-library coordination & migration helper
   .locks/                            # Hidden persistent helper flock files
 ```
 
@@ -152,6 +156,74 @@ no-op logs or rewrite the plan just because a message ended.
 The [coordination helper guide](toolkit/general/tools/README.md) covers revision-checked
 updates, claims, layout migration, contention and recovery. It is cooperative, local-POSIX
 coordination, not a security boundary or a replacement for live availability checks.
+
+## Terminal Cockpit (`blue-ui`)
+
+For developers juggling several agents over SSH, `blueberry` includes an optional,
+zero-pollution Neovim `0.10+` terminal cockpit ([bin/blue-ui](bin/blue-ui),
+[RFC 0001](docs/rfcs/0001-modular-coord-and-panel.md)). It runs under `NVIM_APPNAME=blue`
+(never touching `~/.config/nvim` or your project's `.coworkers/`), works in both plain
+terminals and `tmux >= 3.2` popups, and routes every board mutation through `coord.py`
+with `flock` + CAS revision checks.
+
+### Quick setup
+
+```bash
+# Prerequisites: Neovim >= 0.10, Python 3.10+, git (tmux >= 3.2 optional)
+ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+
+# One-time deterministic plugin install (render-markdown, diffview, mini.pick, treesitter)
+blue-ui --sync
+
+# Verify environment (nvim, python3, git, tmux OSC 52)
+blue-ui --checkhealth
+```
+
+*(Works offline without plugins via `blue-ui --no-plugins`, or ASCII-only via `blue-ui --ascii`.)*
+
+### Launching
+
+```bash
+blue-ui                          # Open cockpit for the current project
+blue-ui --root /path/to/repo     # Target another blueberry-enabled repository
+blue-ui --task startup_latency   # Jump straight to a specific task
+blue-ui --popup                  # Open as a tmux >= 3.2 popup (falls back to direct TUI)
+blue-ui --readonly               # Read-only inspection (no coord.py mutations or file edits)
+```
+
+Optional `~/.tmux.conf` one-key popup binding:
+
+```tmux
+bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"'
+```
+
+### Viewer-First keymaps
+
+`blue-ui` opens in **Viewer-First (`[VIEW]`)** mode so `q` always exits cleanly, clicks
+work everywhere, and `.coworkers/tasks/*/state.md` stays read-only:
+
+| Key | Action |
+|---|---|
+| `1` / `2` / `3` (or top bar click) | Switch right pane between **`[Board]`**, **`[Files]`**, and **`[Changes]`** |
+| `<Ctrl-p>` | Unified fuzzy Command Palette (tasks, files, and `coord.py` actions) |
+| `<CR>` / `o` (in left rail) | Open selected task/stage/file; expand/collapse `SPACES / TASKS` or `stages/` |
+| `e` / `<Ctrl-s>` / `<Esc>` | Enter `[EDIT]` mode on editable files (`stages/`, code); save & return to `[VIEW]`; back to rail |
+| `l` / `d` / `g` / `H` | Toggle bottom `runs/*.log` auto-tail split; open smart `[Changes]` diff (`g` scope, `H` history) |
+| `h` / `D` / `S` / `p` | Floating Markdown `handoff`, `decide`, `set-state`, or copy pickup prompt (OSC 52) |
+| `c` / `C` / `?` / `q` | Toggle `Closed` tasks, `CLAIMS`, keymap help, or quit cockpit |
+
+### Daily use case: auditing a multi-agent run over SSH
+
+1. Run `blue-ui` (or press `prefix + B` in `tmux`) in your project root.
+2. Check **Needs you** in the left rail—tasks in `blocked` or `review` float to the top;
+   click a task or expand `stages/` to read the rendered `state.md` and active stage plan.
+3. Press `l` to tail the latest `runs/<id>/*.log` in a bottom split while keeping the plan
+   visible above.
+4. Press `3` (or `d`) to open **`[Changes]`** (`diffview.nvim` side-by-side diff, auto-scoped
+   to working-tree changes, unpushed commits, or branch diff). Press `<CR>` on a file to
+   scroll the code with `<Ctrl-u>`/`<Ctrl-d>` and `v` to toggle single/side-by-side panes.
+5. Press `h` to submit a CAS-safe `handoff` (or `p` to copy the pickup prompt via OSC 52
+   and paste it directly into your Executor's pane), then press `q` to return to your shell.
 
 ## Give this prompt to your agent
 

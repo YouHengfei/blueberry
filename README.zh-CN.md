@@ -15,6 +15,7 @@
 - **无缝断点续做与跨会话接力：** 每个任务的当前状态、`Next` 动作、关键决策、已测版本与完整产物路径都结构化沉淀在本地目录中；遇到上下文压缩、会话中断或切换模型 / Harness 时，新开会话并绑定 `/task <id> <role|solo>` 即可直接接续，无需重复交代背景。
 - **跨 Harness、零守护进程协调（`coord.py`）：** 在 Pi、Antigravity、Codex CLI 与 Claude Code 间共享同一份纯 Markdown 状态库，通过零依赖 Python 标准库脚本（`status` / `init-task` / `handoff` / `decide` / `compact-task` / `close-task` / `migrate-layout`）保障原子写入、任务板膨胀软提醒，以及带 `--pid`/`--ttl` 过期提示的 GPU / 端口 / 工作区互斥锁。
 - **显式会话绑定、分叉与清理技能（`/task`、`/fork-task`、`/task-cleaner`）：** 无需读取其他任务板即可绑定单个任务，分叉并行实验不污染原任务，关闭任务时自动归档至 `.coworkers/tasks/README.md`，并在保护 `shared/` 公共脚本与基线的前提下显式清理 `runs/` 临时产物。
+- **可选的隔离式 Neovim 终端驾驶舱（`blue-ui`）：** 在 SSH 终端或 `tmux >= 3.2` 弹窗中一站式巡检多任务板、渲染后的 `state.md` / `stages/*.md`、实时 `runs/*.log` 日志与并排 Git Diff；通过 `NVIM_APPNAME=blue` 彻底隔离，绝不污染个人 Neovim 配置或接入仓库。
 
 ## 设计理念
 
@@ -57,7 +58,7 @@ COWORKERS.md                         # 精简项目入口与活跃任务索引
       history.md                     # compact-task 按需归档的早期交接历史（>15 条时）
       stages/NN_short_description.md # 可选阶段执行计划、审阅结论与关键产物路径
       runs/<run_id>/                 # 单次运行的测试脚本、原始日志、Trace 与临时输出
-  tools/{coord.py,README.md}         # Python 标准库原子协调与迁移工具
+  tools/{coord.py,coord_lib/,README.md} # Python 标准库原子协调与迁移工具
   .locks/                            # 隐藏的 coord.py 持久化文件锁目录
 ```
 
@@ -94,6 +95,63 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 | 发布代码 | 保留本地实验历史，整理干净的待发布提交并验证，推送前征求人工确认。 |
 
 角色完全与 Harness/模型解耦——任何 Agent 或人都可以担任 Planner、Executor 或 Reviewer（也可单会话兼任，自检须如实标注）。详情见 [coord.py 使用说明](toolkit/general/tools/README.md)。
+
+## 终端驾驶舱（`blue-ui`）
+
+面向在 SSH 终端里同时驱动多个 Agent 的开发者，`blueberry` 内置了一个可选的轻量级 Neovim `0.10+` 终端驾驶舱（[bin/blue-ui](bin/blue-ui)、[RFC 0001](docs/rfcs/0001-modular-coord-and-panel.md)）。它使用 `NVIM_APPNAME=blue` 完全隔离（不触碰 `~/.config/nvim` 和项目内的 `.coworkers/`），同时支持普通终端与 `tmux >= 3.2` 弹窗，所有状态变更都通过 `coord.py`（`flock` + CAS 版本校验）安全落盘。
+
+### 快速安装
+
+```bash
+# 前置依赖：Neovim >= 0.10、Python 3.10+、git（tmux >= 3.2 可选）
+ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+
+# 首次按锁版本安装插件（render-markdown、diffview、mini.pick、treesitter）
+blue-ui --sync
+
+# 环境自检（nvim、python3、git、tmux OSC 52）
+blue-ui --checkhealth
+```
+
+*（无网络或离线环境可用 `blue-ui --no-plugins` 纯 Lua 运行，无 Nerd Font 终端可用 `blue-ui --ascii`。）*
+
+### 启动方式
+
+```bash
+blue-ui                          # 打开当前项目的驾驶舱
+blue-ui --root /path/to/repo     # 指定任意已接入 blueberry 的仓库
+blue-ui --task startup_latency   # 启动后直接定位到指定任务
+blue-ui --popup                  # 以 tmux >= 3.2 弹窗打开（无 tmux 自动回退直启）
+blue-ui --readonly               # 只读巡检模式（禁止 coord.py 写操作与文件编辑）
+```
+
+可选 `~/.tmux.conf` 一键弹窗绑定：
+
+```tmux
+bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"'
+```
+
+### 阅读优先（Viewer-First）常用按键
+
+`blue-ui` 默认以 **`[VIEW]` 只读浏览模式**启动，支持鼠标点击与滚轮，按 `q` 随时干净退出，且 `.coworkers/tasks/*/state.md` 强制只读以保护 CAS 写入边界：
+
+| 按键 | 作用 |
+|---|---|
+| `1` / `2` / `3`（或点击顶栏） | 在 **`[Board]`**（任务板）、**`[Files]`**（代码文件）、**`[Changes]`**（Git Diff）间切换 |
+| `<Ctrl-p>` | 全局模糊命令面板（跳任务、找文件、执行 `coord.py` 动作） |
+| `<CR>` / `o`（左侧栏） | 打开选中的任务/阶段/文件；展开或折叠 `SPACES / TASKS` 与 `stages/` |
+| `e` / `<Ctrl-s>` / `<Esc>` | 对可编辑文件（`stages/`、源码）进入 `[EDIT]`；保存并回到 `[VIEW]`；返回左侧栏 |
+| `l` / `d` / `g` / `H` | 底部开关 `runs/*.log` 自动追踪分屏；打开智能 `[Changes]` Diff（`g` 切范围、`H` 看历史） |
+| `h` / `D` / `S` / `p` | 浮动 Markdown 框提交 `handoff` / `decide` / 切状态，或一键 OSC 52 复制接力提示词 |
+| `c` / `C` / `?` / `q` | 折叠/展开 `Closed` 已关闭任务、`CLAIMS` 资源锁、按键帮助或退出 |
+
+### 日常使用场景：SSH 下审阅多 Agent 产出
+
+1. 在项目根目录运行 `blue-ui`（或在 `tmux` 中按 `prefix + B`）。
+2. 在左侧栏 **Needs you** 中优先看到 `blocked` / `review` 状态的任务；点击任务或展开 `stages/` 阅读渲染后的 `state.md` 与当前阶段方案。
+3. 按 `l` 在底部打开最新 `runs/<id>/*.log` 实时追踪分屏，对照上方计划检查测试输出。
+4. 按 `3`（或 `d`）切入 **`[Changes]`**（`diffview.nvim` 自动识别工作区改动、未推送提交或分支 Diff）；在左侧文件列表按 `<CR>` 聚焦代码面板后用 `<Ctrl-u>`/`<Ctrl-d>` 翻页，按 `v` 切换单栏/双栏对比。
+5. 按 `h` 提交带 CAS 校验的 `handoff` 审阅意见（或按 `p` 通过 OSC 52 复制接力提示词直接粘贴给 Executor），最后按 `q` 返回终端。
 
 ## 直接复制给你的 Agent（安装）
 
