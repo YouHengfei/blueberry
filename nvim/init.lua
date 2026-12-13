@@ -26,11 +26,61 @@ vim.opt.autoread = true
 vim.opt.fillchars = { eob = " ", vert = "│" }
 vim.opt.scrolloff = 3
 vim.opt.mousemodel = "extend"
+vim.opt.background = "dark"
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
 if colorterm == "truecolor" or colorterm == "24bit" then
   vim.opt.termguicolors = true
 end
+
+-- Cohesive dark-series palette (truecolor + 256-color tmux; eliminates harsh white/reverse highlights)
+local function apply_dark_palette()
+  local palette = {
+    StatusLine = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
+    StatusLineNC = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    CursorLine = { bg = "#24283b", ctermbg = 236, cterm = {} },
+    Visual = { fg = "#c0caf5", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, cterm = {} },
+    NormalFloat = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235 },
+    FloatBorder = { fg = "#565f89", bg = "#1a1b26", ctermfg = 242, ctermbg = 235 },
+    FloatTitle = { fg = "#7aa2f7", bg = "#1a1b26", ctermfg = 111, ctermbg = 235, bold = true },
+    FloatFooter = { fg = "#737aa2", bg = "#1a1b26", ctermfg = 244, ctermbg = 235 },
+    WinSeparator = { fg = "#3b4261", bg = "NONE", ctermfg = 238, ctermbg = "NONE" },
+    Pmenu = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
+    PmenuSel = { fg = "#ffffff", bg = "#33467c", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
+    RenderMarkdownH1Bg = { fg = "#89b4fa", bg = "#1e2436", ctermfg = 111, ctermbg = 236, bold = true, cterm = { bold = true } },
+    RenderMarkdownH2Bg = { fg = "#7dcfff", bg = "#1b2630", ctermfg = 117, ctermbg = 235, bold = true, cterm = { bold = true } },
+    RenderMarkdownH3Bg = { fg = "#bb9af7", bg = "#221f33", ctermfg = 141, ctermbg = 235, bold = true, cterm = { bold = true } },
+    RenderMarkdownH4Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownH5Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownH6Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownCode = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
+    RenderMarkdownCodeInline = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
+    RenderMarkdownTableHead = { fg = "#89b4fa", ctermfg = 111, bold = true, cterm = { bold = true } },
+    RenderMarkdownTableRow = { fg = "#a9b1d6", ctermfg = 250 },
+    RenderMarkdownTableFill = { bg = "NONE", ctermbg = "NONE" },
+    DiffAdd = { fg = "#9ece6a", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, cterm = {} },
+    DiffChange = { fg = "#c0caf5", bg = "#1f2638", ctermfg = 252, ctermbg = 236, cterm = {} },
+    DiffDelete = { fg = "#f7768e", bg = "#2d1f26", ctermfg = 210, ctermbg = 52, cterm = {} },
+    DiffText = { fg = "#7dcfff", bg = "#293954", ctermfg = 117, ctermbg = 24, bold = true, cterm = { bold = true } },
+  }
+  for name, spec in pairs(palette) do
+    vim.api.nvim_set_hl(0, name, spec)
+  end
+end
+
+apply_dark_palette()
+local theme_group = vim.api.nvim_create_augroup("BlueDarkPalette", { clear = true })
+vim.api.nvim_create_autocmd({ "ColorScheme", "UIEnter" }, {
+  group = theme_group,
+  callback = apply_dark_palette,
+})
+vim.api.nvim_create_autocmd("FileType", {
+  group = theme_group,
+  pattern = "markdown",
+  callback = function()
+    vim.schedule(apply_dark_palette)
+  end,
+})
 
 -- Native Neovim 0.10+ OSC 52 clipboard over SSH (skip in headless mode)
 if (vim.env.SSH_CONNECTION or vim.env.SSH_TTY) and #vim.api.nvim_list_uis() > 0 then

@@ -90,6 +90,24 @@ class TasksMixin:
                     })
                     continue
                 if raw is None:
+                    record_path = entry / "README.md"
+                    if record_path.is_file() and not record_path.is_symlink():
+                        closed_tasks += 1
+                        if include_closed and not attention:
+                            tasks.append({
+                                "task": entry.name,
+                                "mode": "archived",
+                                "state": "archived",
+                                "stage": "",
+                                "workspace": "(current workspace)",
+                                "board_revision": "",
+                                "next": "archived (README.md only)",
+                                "owner": "",
+                                "planner": "",
+                                "executors": "",
+                                "blocked": "",
+                                "archived_only": True,
+                            })
                     continue
                 fields = _parse_task_fields(raw.decode())
                 state_val = fields.get("State", "")

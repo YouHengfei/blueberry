@@ -606,11 +606,19 @@ class CoordinationTests(unittest.TestCase):
         (only_rec / "README.md").write_bytes(b"\xffARCHIVE_ONLY")
         summary = self.store.status()
         by_id = {t["task"]: t for t in summary["tasks"]}
+        self.assertNotIn("archive_only", by_id)
+        self.assertEqual(summary["closed_tasks"], 1)
         self.assertEqual(by_id["styled_board"]["state"], "running")
         self.assertEqual(by_id["styled_board"]["stage"], "02_bisect")
         self.assertEqual(by_id["styled_board"]["next"], "`Executor` — run canary")
         self.assertEqual(by_id["backtick_state"]["state"], "review")
         self.assertEqual(by_id["backtick_state"]["next"], "**important** verify diff")
+
+        all_summary = self.store.status(include_closed=True)
+        all_by_id = {t["task"]: t for t in all_summary["tasks"]}
+        self.assertIn("archive_only", all_by_id)
+        self.assertEqual(all_by_id["archive_only"]["state"], "archived")
+        self.assertTrue(all_by_id["archive_only"].get("archived_only"))
 
     def test_init_task_and_fork_task_solo_mode(self):
         coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()

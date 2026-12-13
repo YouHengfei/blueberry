@@ -133,13 +133,16 @@ class BlueUIHeadlessNeovimTests(unittest.TestCase):
         self.store.init_task("old_done", "Completed task", "planner/p1")
         self.store.close_task("old_done", "planner/p1", "Shipped cleanly")
 
-        # Add a stage plan, a run log, and an active claim with a dead PID
+        # Add a stage plan, a run log, an active claim with a dead PID, and a README-only archived task
         stage_file = self.repo / ".coworkers/tasks/api_refactor/stages/01_plan.md"
         stage_file.write_text("# Stage 01\n")
         run_log = self.repo / ".coworkers/tasks/api_refactor/runs/01/test.log"
         run_log.parent.mkdir(parents=True, exist_ok=True)
         run_log.write_text("line 1\n")
         self.store.change_claim("claim", "api_refactor", "executor/e1", ("host/n0/gpu/0",), job="train", pid=999999)
+        legacy_dir = self.repo / ".coworkers/tasks/legacy_done"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "README.md").write_text("# legacy_done\n\nArchived summary.\n")
 
     def _git(self, cwd, env, *args):
         subprocess.run(
@@ -183,7 +186,7 @@ assert(perr == nil, "fetch_status_sync failed: " .. tostring(perr))
 assert(parsed.schema_version == 1, "expected schema_version == 1")
 assert(#parsed.attention == 1 and parsed.attention[1].task == "api_refactor")
 assert(#parsed.active == 1 and parsed.active[1].task == "wt_alpha")
-assert(#parsed.closed == 1 and parsed.closed[1].task == "old_done")
+assert(#parsed.closed == 2, "expected 2 closed tasks (old_done + legacy_done)")
 assert(#parsed.claims == 1)
 
 -- Defensive workspace resolution
@@ -208,6 +211,7 @@ assert(joined:find("ATTENTION (1)", 1, true) ~= nil)
 assert(joined:find("[BLK] api_refactor", 1, true) ~= nil)
 assert(joined:find("[RUN] wt_alpha", 1, true) ~= nil)
 assert(joined:find("[DON] old_done", 1, true) ~= nil)
+assert(joined:find("[ARC] legacy_done", 1, true) ~= nil)
 assert(joined:find("CLAIMS (1)", 1, true) ~= nil)
 assert(joined:find("[STALE?]", 1, true) ~= nil)
 assert(#r1.highlights > 0)
@@ -337,6 +341,29 @@ sidebar.open_help()
 assert(st.help_win and vim.api.nvim_win_is_valid(st.help_win), "help float should open")
 sidebar.open_help()
 assert(st.help_win == nil, "second open_help should close help float")
+
+-- Dark-series palette: no cterm.reverse or glaring white/neon backgrounds
+for _, grp in ipairs({{ "StatusLine", "RenderMarkdownCode", "RenderMarkdownCodeInline", "RenderMarkdownH1Bg", "Visual", "Pmenu" }}) do
+  local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
+  assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
+  assert(hl.ctermbg ~= 15 and hl.ctermbg ~= 14 and hl.ctermbg ~= 10, grp .. " must not use glaring white/neon ctermbg")
+end
+
+-- Archived README-only task opens its README.md cleanly
+st.closed_expanded = true
+sidebar.render()
+local arc_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "task" and item.task.task == "legacy_done" then
+    arc_line = lnum
+    break
+  end
+end
+assert(arc_line ~= nil, "legacy_done should appear when CLOSED is expanded")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ arc_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/legacy_done/README%.md$"), "archived task should open README.md")
 
 vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
 """

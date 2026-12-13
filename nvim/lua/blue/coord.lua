@@ -164,7 +164,7 @@ function M.parse_status_payload(json_str)
   local attention, active, closed = {}, {}, {}
   for _, t in ipairs(data.tasks or {}) do
     local st = vim.trim(t.state or ""):lower()
-    if st == "done" or st == "cancelled" then
+    if st == "done" or st == "cancelled" or st == "archived" or t.archived_only then
       table.insert(closed, t)
     else
       local holder = vim.trim((t.mode == "solo" and t.owner or t.planner) or "")

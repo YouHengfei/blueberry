@@ -108,6 +108,8 @@ local function state_badge(st)
     return "[DON]", "BlueClosed"
   elseif low == "cancelled" then
     return "[CAN]", "BlueClosed"
+  elseif low == "archived" then
+    return "[ARC]", "BlueClosed"
   end
   return "[???]", "BlueMuted"
 end
@@ -324,13 +326,44 @@ local function find_line_for_task(task_id)
   return nil
 end
 
+local function task_primary_doc(root, task_item)
+  if not root or not task_item then
+    return nil
+  end
+  local state_path = root .. "/.coworkers/tasks/" .. task_item.task .. "/state.md"
+  if vim.uv.fs_stat(state_path) then
+    return state_path
+  end
+  local readme_path = root .. "/.coworkers/tasks/" .. task_item.task .. "/README.md"
+  if vim.uv.fs_stat(readme_path) then
+    return readme_path
+  end
+  return state_path
+end
+
+local function is_archived_only(root, task_item)
+  if not task_item then
+    return false
+  end
+  if task_item.archived_only then
+    return true
+  end
+  if root then
+    local state_path = root .. "/.coworkers/tasks/" .. task_item.task .. "/state.md"
+    if not vim.uv.fs_stat(state_path) then
+      return true
+    end
+  end
+  return false
+end
+
 local function preview_task_state(task_item, focus_right)
   if not task_item or not ui.root then
     return
   end
-  local state_path = ui.root .. "/.coworkers/tasks/" .. task_item.task .. "/state.md"
-  if vim.uv.fs_stat(state_path) then
-    open_in_right_pane(state_path, false, focus_right == true)
+  local doc = task_primary_doc(ui.root, task_item)
+  if doc and vim.uv.fs_stat(doc) then
+    open_in_right_pane(doc, false, focus_right == true)
   end
 end
 
@@ -480,6 +513,10 @@ function M.open_handoff_for_task(task_item, prefill, new_state)
     vim.notify("blue: no task selected", vim.log.levels.WARN)
     return
   end
+  if is_archived_only(ui.root, task_item) then
+    vim.notify("blue: task is archived (README.md only; no state.md board)", vim.log.levels.INFO)
+    return
+  end
   local label = new_state and ("Handoff [" .. new_state .. "]: " .. task_item.task) or ("Handoff: " .. task_item.task)
   M.open_composer({
     title = label,
@@ -501,6 +538,10 @@ function M.open_decide_for_task(task_item)
   task_item = task_item or M.get_selected_task()
   if not task_item then
     vim.notify("blue: no task selected", vim.log.levels.WARN)
+    return
+  end
+  if is_archived_only(ui.root, task_item) then
+    vim.notify("blue: task is archived (README.md only; no state.md board)", vim.log.levels.INFO)
     return
   end
   M.open_composer({
@@ -691,7 +732,7 @@ local function activate_cursor_item(focus_right)
     if cur and ui.win and vim.api.nvim_win_is_valid(ui.win) then
       pcall(vim.api.nvim_win_set_cursor, ui.win, cur)
     end
-    open_in_right_pane(ui.root .. "/.coworkers/tasks/" .. item.task.task .. "/state.md", false, focus_right)
+    open_in_right_pane(task_primary_doc(ui.root, item.task), false, focus_right)
   end
 end
 
@@ -882,6 +923,10 @@ local function bind_keymaps(buf)
     local item = item_under_cursor()
     local t = (item and item.kind == "task") and item.task or M.get_selected_task()
     if not t then
+      return
+    end
+    if is_archived_only(ui.root, t) then
+      vim.notify("blue: task is archived (README.md only; no state.md board)", vim.log.levels.INFO)
       return
     end
     vim.ui.select({ "ready", "running", "blocked", "review" }, {
