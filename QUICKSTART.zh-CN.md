@@ -30,7 +30,7 @@
 
 ---
 
-## 3. 五种高频日常工作流
+## 3. 六种高频日常工作流
 
 ### 场景 A — Solo 单会话任务（零角色仪式感）
 
@@ -125,6 +125,26 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 
 ---
 
+### 场景 F — 多任务可视化巡检与代码 Diff 审阅（`blue-ui`）
+
+在 SSH 终端里并行跑了多个任务或 Agent，想在一个界面里集中看任务板、追 `runs/*.log` 日志并审阅代码 Diff？
+
+1. **首次安装（通过 `NVIM_APPNAME=blue` 彻底隔离，不影响个人 Neovim）：**
+   ```bash
+   ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+   blue-ui --sync
+   ```
+2. **在任意已接入 blueberry 的项目根目录启动：**
+   ```bash
+   blue-ui                 # 在 tmux >= 3.2 中也可使用 `blue-ui --popup`
+   ```
+3. **阅读优先（Viewer-First）高效巡检：**
+   - **左侧栏：** 优先查看 **Needs you**（`blocked` / `review`）待处理任务，按 `o` 或 `<CR>` 展开 `stages/`，按 `l` 在底部打开最新 `runs/*.log` 自动追踪。
+   - **顶栏切换（`1` / `2` / `3`）：** 一键切换 **`[Board]`**（渲染后 Markdown）、**`[Files]`**（按任务 worktree 找代码文件）与 **`[Changes]`**（`diffview.nvim` 并排代码 Diff，自动识别工作区改动、未推送提交或分支差异）。
+   - **快捷动作：** 按 `h` 弹出 Markdown 框提交 `handoff`，按 `p` 通过 OSC 52 一键复制接力提示词，按 `<Ctrl-p>` 呼出全局命令面板，按 `q` 随时干净退出。
+
+---
+
 ## 4. 常用命令速查表
 
 | 目的 | Pi | Antigravity | Codex CLI | Claude Code |
@@ -134,6 +154,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 | 显式清理运行产物与压缩日志 | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | 查看全局任务与资源锁面板（含 `[STALE?]` 过期提示） | `python3 .coworkers/tools/coord.py status --format text` | 同左 | 同左 | 同左 |
 | 无损归档较早的交接记录 | `python3 .coworkers/tools/coord.py compact-task --task <id>` | 同左 | 同左 | 同左 |
+| 启动隔离式 Neovim 终端驾驶舱（`blue-ui`） | `blue-ui`（`tmux >= 3.2` 中可用 `blue-ui --popup`） | 同左 | 同左 | 同左 |
 
 ---
 

@@ -36,7 +36,7 @@ loading **only the task you select**:
 
 ---
 
-## 3. Five Everyday Workflows
+## 3. Six Everyday Workflows
 
 ### Workflow A — Solo Task (1 session, zero role ceremony)
 
@@ -162,6 +162,31 @@ without polluting a clean, converging task?
 
 ---
 
+### Workflow F — Visual Multi-Task Triage & Diff Audit (`blue-ui`)
+
+Running several tasks or agents in parallel over SSH and want one terminal screen to read
+boards, tail `runs/*.log`, and audit Git diffs without leaving your terminal?
+
+1. **One-time setup (isolated via `NVIM_APPNAME=blue`):**
+   ```bash
+   ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+   blue-ui --sync
+   ```
+2. **Open the cockpit in any blueberry project:**
+   ```bash
+   blue-ui                 # or `blue-ui --popup` inside tmux >= 3.2
+   ```
+3. **Inspect & act in Viewer-First mode:**
+   - **Left rail:** Jump straight to **Needs you** (`blocked`/`review`) tasks, expand
+     `stages/` with `o` or `<CR>`, and press `l` to auto-tail the latest `runs/*.log`.
+   - **Top bar (`1` / `2` / `3`):** Switch between **`[Board]`** (rendered Markdown),
+     **`[Files]`** (worktree file picker), and **`[Changes]`** (`diffview.nvim` side-by-side
+     diff with automatic working-tree / unpushed / branch scoping).
+   - **Actions:** Press `h` for a floating Markdown `handoff`, `p` to copy the task's pickup
+     prompt over OSC 52, `<Ctrl-p>` for the command palette, and `q` to quit cleanly.
+
+---
+
 ## 4. Command Cheat Sheet
 
 | Action | Pi | Antigravity | Codex CLI | Claude Code |
@@ -171,6 +196,7 @@ without polluting a clean, converging task?
 | Clean runs & compact board | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | Cross-task status dashboard (with advisory `[STALE?]` hints) | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
 | Archive excess handoffs losslessly | `python3 .coworkers/tools/coord.py compact-task --task <id>` | same | same | same |
+| Launch isolated Neovim cockpit (`blue-ui`) | `blue-ui` (or `blue-ui --popup` in `tmux >= 3.2`) | same | same | same |
 
 ---
 
