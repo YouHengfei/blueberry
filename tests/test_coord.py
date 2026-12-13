@@ -1240,6 +1240,29 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(by_path3[".coworkers/tools/coord_lib/__init__.py"], "unchanged")
         self.assertEqual(by_path3[".coworkers/tools/coord_lib/cli.py"], "unchanged")
 
+    def test_status_json_includes_schema_version_workspace_and_revision(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        created = self.store.init_task(
+            "wt_status_task", "Verify status schema", "planner/p1", workspace="../wt-alpha"
+        )
+        expected_rev = created["revision"]
+
+        global_proc = self.cli("status")
+        self.assertEqual(global_proc.returncode, 0, global_proc.stderr)
+        global_data = json.loads(global_proc.stdout)
+        self.assertEqual(global_data["schema_version"], coord.STATUS_SCHEMA_VERSION)
+        row = next(t for t in global_data["tasks"] if t["task"] == "wt_status_task")
+        self.assertEqual(row["workspace"], "../wt-alpha")
+        self.assertEqual(row["board_revision"], expected_rev)
+
+        scoped_proc = self.cli("status", "--task", "wt_status_task", "--role", "planner")
+        self.assertEqual(scoped_proc.returncode, 0, scoped_proc.stderr)
+        scoped_data = json.loads(scoped_proc.stdout)
+        self.assertEqual(scoped_data["schema_version"], coord.STATUS_SCHEMA_VERSION)
+        self.assertEqual(scoped_data["workspace"], "../wt-alpha")
+        self.assertEqual(scoped_data["board_revision"], expected_rev)
+
 
 if __name__ == "__main__":
     unittest.main()

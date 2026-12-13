@@ -3,6 +3,7 @@
 import re
 
 CLI_DESCRIPTION = "Cooperative Markdown coordination on local POSIX filesystems; stdlib only."
+STATUS_SCHEMA_VERSION = 1
 
 MAX_BYTES = 2 * 1024 * 1024
 SHARED = ".coworkers/shared/README.md"

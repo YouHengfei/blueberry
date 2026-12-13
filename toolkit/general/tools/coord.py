@@ -39,6 +39,7 @@ from coord_lib import (  # noqa: E402
     SHARED,
     START,
     STATES,
+    STATUS_SCHEMA_VERSION,
     TASK,
     TASKS_INDEX,
     TERMINAL_STATES,

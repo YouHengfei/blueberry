@@ -16,6 +16,7 @@ from .errors import (
     OP_ID,
     ROLES,
     SHARED,
+    STATUS_SCHEMA_VERSION,
     TASK,
     TASKS_INDEX,
     TERMINAL_STATES,
@@ -105,6 +106,8 @@ class TasksMixin:
                     "mode": mode,
                     "state": state_val,
                     "stage": fields.get("Stage", ""),
+                    "workspace": fields.get("Workspace", ""),
+                    "board_revision": revision(raw),
                     "next": fields.get("Next", ""),
                     "owner": fields.get("Owner", ""),
                     "planner": fields.get("Planner", ""),
@@ -125,6 +128,7 @@ class TasksMixin:
                     row["attention_reasons"] = reasons
                 tasks.append(row)
         out = {
+            "schema_version": STATUS_SCHEMA_VERSION,
             "root": str(self.root),
             "tasks": tasks,
             "closed_tasks": closed_tasks,
@@ -220,11 +224,13 @@ class TasksMixin:
                 )
 
         return {
+            "schema_version": STATUS_SCHEMA_VERSION,
             "root": str(self.root),
             "task": task,
             "mode": mode,
             "state": state_val,
             "stage": stage_val,
+            "workspace": fields.get("Workspace", ""),
             "board_revision": revision(raw),
             "board_path": str(self.root / board),
             "stage_path": stage_path,
