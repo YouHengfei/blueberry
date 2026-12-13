@@ -35,7 +35,7 @@ All work under this RFC preserves Blueberry's core guarantees:
 `blue-ui` is strictly isolated from running Blueberry agent sessions and adopting repositories:
 
 1. **Process & lock isolation:** `blue-ui` is an on-demand, stateless cockpit (zero background daemon). Opening, closing, or killing it never interrupts running agents (`agy`, `pi`, `claude`, `codex`) or jobs, and it never holds persistent locks.
-2. **Concurrency isolation (CAS + `flock`):** `blue-ui` never writes `.coworkers/*.md` directly. Mutations call `coord.py --expected <board_revision>`; if a running agent updates `state.md` first, `coord.py` fails closed with **exit `3`** (`stale_board_revision`) and `blue-ui` warns + refreshes.
+2. **Concurrency isolation (CAS + `flock` + read-only buffers):** `blue-ui` never writes `.coworkers/*.md` directly. A `BufReadPost`/`BufNewFile` autocmd sets `modifiable = false, readonly = true` on all 4 coord-managed files (`COWORKERS.md`, `.coworkers/shared/README.md`, `.coworkers/tasks/README.md`, `.coworkers/tasks/*/state.md`) plus `runs/**`, preventing accidental `:w` bypasses while keeping `stages/*.md`, `tasks/<id>/README.md`, and repo code editable. Mutations call `coord.py --expected <board_revision>` via `--msg-file -`; if a running agent updates `state.md` first, `coord.py` fails closed with **exit `3`** (`stale_board_revision`) and `blue-ui` warns + refreshes.
 3. **Repository isolation:** Nothing from `bin/blue-ui` or `nvim/` is copied into adopting projects' `.coworkers/` directories. Adopting repos stay zero-config and zero-Node.
 4. **Neovim & shell isolation (`NVIM_APPNAME=blue`):** Launched via `NVIM_APPNAME=blue nvim -u "$REPO/nvim/init.lua"` with `vim.opt.rtp:prepend(...)` and **without** overriding `$XDG_CONFIG_HOME`. Personal `~/.config/nvim/` and `~/.local/share/nvim/` are never touched, child CLIs (`git`, `gh`, `agy`, `pi`) keep their normal `$XDG_CONFIG_HOME`, and `~/.config/blue/local.lua` remains available for optional user overrides.
 
@@ -85,7 +85,7 @@ blueberry/
 
 ### 4.3 Minimal Plugin Stack & Offline Graceful Degradation
 
-Managed via `lazy.nvim` with strict lazy-loading so cold starts stay fast (`<100 ms` once cached). Every external plugin call inside `lua/blue/` is wrapped in `pcall(require, ...)`, and `init.lua` never hangs or crashes when offline or behind a proxy (`BLUE_NO_PLUGINS=1` forces pure-Lua core mode; `blue-ui --sync` installs/updates pinned plugins explicitly):
+Managed via `lazy.nvim` with explicit `lockfile = repo_nvim_dir .. "/lazy-lock.json"` and `change_detection = { enabled = false }` (because `-u` does not redirect `stdpath("config")`). `blue-ui --sync` runs `nvim --headless "+Lazy! restore" +qa` for deterministic pinned installs rather than upgrading to upstream HEAD. Every external plugin call inside `lua/blue/` is wrapped in `pcall(require, ...)`, and `init.lua` never hangs or crashes when offline or behind a proxy (`BLUE_NO_PLUGINS=1` forces pure-Lua core mode):
 
 | Plugin | Lazy Trigger | Responsibility | Offline / Missing Fallback |
 |---|---|---|---|
@@ -107,8 +107,10 @@ Managed via `lazy.nvim` with strict lazy-loading so cold starts stay fast (`<100
      - **Exit `4`:** Busy advisory lock (`--timeout`) → transient "coordination lock busy; retry" notice.
      - **Exit `2`:** Invalid input / validation error → display structured error message from stderr JSON.
 2. **Multi-Task Sidebar & Responsive Layout (`lua/blue/sidebar.lua`):**
-   - Renders grouped task boards (**Attention** → **Active** → collapsible **Closed**) into a read-only scratch buffer (`buftype=nofile`) using `nvim_buf_set_extmark()` for status badges (`[BLK]`, `[RUN]`, `[REV]`, `[RDY]`, `[STALE?]`).
-   - Buffer-local keymaps (`{ buffer = buf }`) keep standard Vim behavior completely intact in the right-hand pane.
+   - Renders grouped task boards (**Attention** → **Active** → collapsible **Closed** → collapsible **Claims**) into a read-only scratch buffer (`buftype=nofile`) using `nvim_buf_set_extmark()` for status badges (`[BLK]`, `[RUN]`, `[REV]`, `[RDY]`, `[STALE?]`).
+   - Collapsible `CLAIMS` section (`C` toggle) lists active resource locks with `[STALE?]` badges and a confirmation-gated `x` release action naming `task`, `session`, `resources`, and `job` (disabled under `--readonly`).
+   - Buffer-local keymaps (`{ buffer = buf }`) keep standard Vim behavior completely intact in the right-hand pane; `p` copies the selected task's canonical pickup prompt directly into `"+` (OSC 52) and `""`.
+   - **Floating Markdown composer (`h` / `D` / `S`):** Instead of a cramped single-line `vim.ui.input()`, opens a centered wrapped scratch float (`72x6`, `filetype=markdown`) with a live `chars/1024` counter, `<C-s>` to submit and `q`/`<Esc>` to cancel; normalizes draft lines into one single line matching `coord_lib/validation.py` (`<= 1024` chars, no embedded newlines) and pipes via `--msg-file -` (stdin).
    - `winfixwidth = true` + `VimResized` adapts sidebar width across breakpoints (`34` cols at `>=120`, `26` cols at `>=90`, `20` cols below) with clean ellipsis truncation.
    - `BLUE_ASCII=1` swaps Nerd Font glyphs for plain ASCII indicators (`[!]`, `[*]`, `[v]`).
 3. **GPFS/NFS-Safe State & Log Tracking (`lua/blue/watch.lua`):**
@@ -116,8 +118,9 @@ Managed via `lazy.nvim` with strict lazy-loading so cold starts stay fast (`<100
    - `FocusLost` / `FocusGained` pause polling when supported and refresh immediately on focus return.
    - Opening a `runs/<id>/*.log` file enables `autoread` + periodic `silent! checktime`, auto-scrolling when the cursor is at the last line (`tail -f` behavior).
 4. **High-Leverage Blueberry Workflows:**
-   - **Worktree-aware context switching:** Selecting a task whose `- Workspace:` points to a linked Git worktree automatically scopes the right pane (`:lcd <workspace>`), `mini.pick`, and `:DiffviewOpen` to that worktree.
-   - **Visual-Line "Quote → Handoff":** Selecting lines in Visual Line mode (`V`) and pressing `<leader>h` formats `relative/path.py:L42-L58` and pre-fills the `coord.py handoff` prompt.
+   - **Worktree-aware context switching:** Defensively resolves `- Workspace:` from `coord.py` JSON (handling `(current workspace)`, relative paths, and missing directories with fallback to `root`). Passes `-C=<resolved_dir>` explicitly to `:DiffviewOpen` (avoiding `:lcd` vs. new-tab scope mismatch), `git -C <resolved_dir> diff` in fallback mode, and `cwd = resolved_dir` to `mini.pick`.
+   - **Visual-Line "Quote → Handoff":** Selecting lines in Visual Line mode (`V`) and pressing `<leader>h` formats `relative/path.py:L42-L58 — ` and pre-fills the floating handoff composer.
+   - **One-key Copy Pickup Prompt (`p`):** Copies the canonical `Work on task <id>: ... (rev=...)` prompt into `"+` (OSC 52) and `""`.
    - **Native OSC 52 clipboard & mouse:** Built-in Neovim `0.10` OSC 52 yanks pickup prompts and code over SSH directly to macOS clipboard without X11/`xclip`; `vim.opt.mouse = "a"` enables smooth scrolling and clicking.
 
 ### 4.5 Terminal Robustness: No-`tmux` First + `tmux >= 3.2` Popup Support
@@ -126,8 +129,9 @@ Managed via `lazy.nvim` with strict lazy-loading so cold starts stay fast (`<100
 
 - **Default (No-`tmux`):** `blue-ui` runs directly in the current terminal (plain SSH, macOS iTerm2/Ghostty/WezTerm/Terminal.app, `code-server` integrated terminal, `zellij`, `screen`, or a regular `tmux` pane). Zero dependency on `tmux`.
 - **Optional `tmux` popup (`blue-ui --popup`):** Uses `tmux display-popup -E -w 92% -h 90% -d <root>` when `$TMUX` is set and `tmux >= 3.2` (adds `-T "Blue"` only when `tmux >= 3.3`). Outside `tmux` or on `tmux < 3.2`, `--popup` gracefully falls back to direct launch in the current terminal.
+- **Explicit `--readonly` mode:** `blue-ui --readonly` enforces **both** (a) blocking all `coord.py` write actions in `lua/blue/`, and (b) launching Neovim with `-R` + `nomodifiable` on opened project buffers so no accidental `:w` can happen.
 - **Color & capability degradation:** Degrades cleanly across truecolor, `256`-color (`screen-256color` / `tmux-256color`), and 16-color ANSI.
-- **Built-in diagnostics (`:checkhealth blue`):** Verifies `nvim >= 0.10`, `python3` + `coord.py`, `git`, optional `gcc` (for Tree-sitter), and when inside `tmux`, reports `tmux` version, `focus-events`, and `set-clipboard` with actionable tips.
+- **Built-in diagnostics (`:checkhealth blue`):** Verifies `nvim >= 0.10`, `python3` + `coord.py`, `git`, optional `gcc` (for Tree-sitter), and when inside `tmux`, reports `tmux` version, `focus-events`, `set-clipboard`, and (gated to `tmux >= 3.3`) `allow-passthrough` with actionable tips.
 
 ### 4.6 Startup, Usage & Visual Mockup
 
@@ -137,15 +141,15 @@ blue-ui                       # auto-detects Git common repo root (works from li
 blue-ui --root /path/to/proj  # explicit project root
 blue-ui --task api_refactor   # jump straight to a task
 blue-ui --popup               # tmux popup if inside tmux >= 3.2, else direct launch
-blue-ui --readonly            # view-only mode (disables coord.py writes)
-blue-ui --sync                # explicitly install/update pinned plugins from lazy-lock.json
+blue-ui --readonly            # view-only mode (blocks coord.py writes + Neovim -R/nomodifiable)
+blue-ui --sync                # deterministic pinned plugin restore (nvim --headless "+Lazy! restore" +qa)
 BLUE_NO_PLUGINS=1 blue-ui     # offline pure-Lua core mode
 ```
 
-Optional `~/.tmux.conf` one-key binding:
+Optional `~/.tmux.conf` one-key binding (uses `~/.local/bin/blue-ui` explicitly since `tmux run-shell` runs a non-login shell):
 
 ```tmux
-bind-key B run-shell 'blue-ui --popup --root "#{pane_current_path}"'
+bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"'
 ```
 
 ```text
@@ -160,7 +164,8 @@ bind-key B run-shell 'blue-ui --popup --root "#{pane_current_path}"'
 │   [RUN] blue_ui_cockpit      │  ## Stage checklist                                    │
 │   [REV] auth_fix             │  [x] Extract `coord_lib/store.py`                      │
 │                              │  [ ] Update migration schema                           │
-│ ▶ CLOSED (12)   [c expand]   │                                                        │
+│ ▶ CLOSED (12)   [c expand]   │  [ ] Update migration schema                           │
+│ ▶ CLAIMS (1)    [C expand]   │                                                        │
 │                              │  ## Recent Handoffs                                    │
 │                              │  • 21:04 executor/b — Pushed draft, hit schema conflict│
 │                              ├────────────────────────────────────────────────────────┤
@@ -169,10 +174,15 @@ bind-key B run-shell 'blue-ui --popup --root "#{pane_current_path}"'
 │ ──────────────────────────── │  21:04:13 FAIL  AssertionError: expected str, got int  │
 │ <CR> state.md   s stages/    │  21:04:13 INFO  Exited with code 1                     │
 │ d    git diff   l runs/log   │                                                        │
-│ h    handoff    r refresh    │                                                        │
+│ h/D  handoff    p copy prompt│                                                        │
 └──────────────────────────────┴────────────────────────────────────────────────────────┘
  NORMAL | api_refactor (rev: 7a3f) | CAS: OK | q: close                         14:1 / 48
 ```
+
+### 4.7 Automated Verification (`tests/test_blue_ui.py`)
+
+- Always runs launcher/CLI tests (`--help`, missing `nvim` exit `127`, `--popup` fallback outside `tmux`, Lua module inventory).
+- Automatically runs live `nvim --headless` tests (`NVIM_APPNAME=blue BLUE_NO_PLUGINS=1`) when `nvim >= 0.10` is present on `PATH` (auto-skipped otherwise), verifying `blue.coord`, `blue.sidebar` extmarks & truncation, read-only buffer guards, `blue.watch` mtime detection, CAS exit `3` vs. `--msg-file -` handoff, `--readonly`, and `blue.health.check()`.
 
 ---
 
