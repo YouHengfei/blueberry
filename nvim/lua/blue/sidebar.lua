@@ -1424,7 +1424,8 @@ function M.open_help()
     "  Click (1x)      Select & preview task, toggle section, or open palette",
     "  Double-click    Open task & focus right pane (or release claim)",
     "  1 / 2 / 3       Switch mode: [Board] / [Files] / [Changes] (<Space>1/2/3 globally)",
-    "  o / <Space>     Fold / unfold task, stages/, SPACES, Closed, or CLAIMS",
+    "  o / za / ← / →  Fold / unfold task, stages/, SPACES, Closed, CLAIMS, or Diffview folders",
+    "  <CR> (Diffview) Open diff & focus code pane (<C-u>/<C-d> scroll, <Esc>/<Tab> back to list)",
     "  s               Open active stage plan (or task README.md)",
     "  l               Toggle bottom ~25% runs/*.log auto-tail split",
     "  d / <Space>d    Toggle [Changes] (smart auto-scope: working/unpushed/branch/history)",
@@ -1493,18 +1494,121 @@ local function bind_keymaps(buf)
   vim.keymap.set("n", "k", function() jump_interactive(-1) end, opts)
   vim.keymap.set("n", "<Up>", function() jump_interactive(-1) end, opts)
 
+  local function set_fold_under_cursor(mode)
+    local item = item_under_cursor()
+    if not item then
+      return false
+    end
+    local function apply_val(cur)
+      if mode == "open" then
+        return true
+      elseif mode == "close" then
+        return false
+      end
+      return not cur
+    end
+
+    if item.kind == "toggle_spaces" then
+      local nxt = apply_val(ui.spaces_expanded ~= false)
+      if nxt ~= ui.spaces_expanded then
+        ui.spaces_expanded = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif item.kind == "toggle_stages" and item.task then
+      local cur_st = ui.expanded_stages[item.task.task]
+      if cur_st == nil then
+        cur_st = true
+      end
+      local nxt = apply_val(cur_st)
+      if nxt ~= cur_st then
+        ui.expanded_stages[item.task.task] = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif item.kind == "toggle_closed" then
+      local nxt = apply_val(ui.closed_expanded)
+      if nxt ~= ui.closed_expanded then
+        ui.closed_expanded = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif item.kind == "toggle_claims" then
+      local nxt = apply_val(ui.claims_expanded)
+      if nxt ~= ui.claims_expanded then
+        ui.claims_expanded = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif (item.kind == "space_task" or item.kind == "task") and item.task then
+      local cur_exp = ui.expanded_tasks[item.task.task]
+      if cur_exp == nil then
+        cur_exp = (ui.selected_task == item.task.task)
+      end
+      local nxt = apply_val(cur_exp)
+      if nxt ~= cur_exp then
+        ui.expanded_tasks[item.task.task] = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif item.kind == "file" and mode == "close" and item.task then
+      if item.path and item.path:match("/stages/[^/]+%.md$") then
+        ui.expanded_stages[item.task.task] = false
+        M.render()
+        for lnum, meta in pairs(ui.line_map) do
+          if meta.kind == "toggle_stages" and meta.task and meta.task.task == item.task.task then
+            pcall(vim.api.nvim_win_set_cursor, ui.win, { lnum, 0 })
+            break
+          end
+        end
+        return true
+      else
+        ui.expanded_tasks[item.task.task] = false
+        M.render()
+        local tline = find_line_for_task(item.task.task)
+        if tline then
+          pcall(vim.api.nvim_win_set_cursor, ui.win, { tline, 0 })
+        end
+        return true
+      end
+    end
+    return false
+  end
+
   vim.keymap.set("n", "<CR>", function()
     activate_cursor_item(true)
   end, opts)
 
   vim.keymap.set("n", "<Right>", function()
-    activate_cursor_item(true)
+    if not set_fold_under_cursor("open") then
+      activate_cursor_item(true)
+    end
   end, opts)
+
+  vim.keymap.set("n", "<Left>", function()
+    set_fold_under_cursor("close")
+  end, opts)
+
+  vim.keymap.set("n", "o", function() set_fold_under_cursor("toggle") end, opts)
+  vim.keymap.set("n", "za", function() set_fold_under_cursor("toggle") end, opts)
+  vim.keymap.set("n", "zo", function() set_fold_under_cursor("open") end, opts)
+  vim.keymap.set("n", "zc", function() set_fold_under_cursor("close") end, opts)
 
   vim.keymap.set("n", "<LeftRelease>", function()
     vim.schedule(function()
       if ui.win and vim.api.nvim_win_is_valid(ui.win) and vim.api.nvim_get_current_win() == ui.win then
-        activate_cursor_item(false)
+        local item = item_under_cursor()
+        local col = vim.api.nvim_win_get_cursor(ui.win)[2]
+        if item and item.kind == "space_task" and col <= 4 then
+          set_fold_under_cursor("toggle")
+        else
+          activate_cursor_item(false)
+        end
       end
     end)
   end, opts)
@@ -1526,40 +1630,6 @@ local function bind_keymaps(buf)
   vim.keymap.set("n", "1", function() M.switch_mode("board") end, opts)
   vim.keymap.set("n", "2", function() M.switch_mode("files") end, opts)
   vim.keymap.set("n", "3", function() M.switch_mode("changes") end, opts)
-
-  local function toggle_fold_under_cursor()
-    local item = item_under_cursor()
-    if not item then
-      return
-    end
-    if item.kind == "toggle_spaces" then
-      ui.spaces_expanded = not ui.spaces_expanded
-      M.render()
-    elseif item.kind == "toggle_stages" and item.task then
-      local cur_st = ui.expanded_stages[item.task.task]
-      if cur_st == nil then
-        cur_st = true
-      end
-      ui.expanded_stages[item.task.task] = not cur_st
-      M.render()
-    elseif item.kind == "toggle_closed" then
-      ui.closed_expanded = not ui.closed_expanded
-      M.render()
-    elseif item.kind == "toggle_claims" then
-      ui.claims_expanded = not ui.claims_expanded
-      M.render()
-    elseif (item.kind == "space_task" or item.kind == "task") and item.task then
-      local cur_exp = ui.expanded_tasks[item.task.task]
-      if cur_exp == nil then
-        cur_exp = (ui.selected_task == item.task.task)
-      end
-      ui.expanded_tasks[item.task.task] = not cur_exp
-      M.render()
-    end
-  end
-
-  vim.keymap.set("n", "o", toggle_fold_under_cursor, opts)
-  vim.keymap.set("n", "<Space>", toggle_fold_under_cursor, opts)
 
   vim.keymap.set("n", "s", function()
     local item = item_under_cursor()

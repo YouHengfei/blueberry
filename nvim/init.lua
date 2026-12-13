@@ -376,7 +376,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
 })
 
 local diffview_group = vim.api.nvim_create_augroup("BlueDiffviewClose", { clear = true })
-local function bind_diffview_close(buf)
+local function bind_diffview_keys(buf, is_panel)
   local map_opts = { buffer = buf, silent = true, nowait = true }
   local function close_dv()
     local ok, sb = pcall(require, "blue.sidebar")
@@ -384,8 +384,21 @@ local function bind_diffview_close(buf)
       sb.close_diff_and_return_board()
     end
   end
+  local function focus_files()
+    local ok, actions = pcall(require, "diffview.actions")
+    if ok and type(actions.focus_files) == "function" then
+      actions.focus_files()
+    else
+      close_dv()
+    end
+  end
   vim.keymap.set("n", "q", close_dv, map_opts)
-  vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+  if is_panel then
+    vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+  else
+    vim.keymap.set("n", "<Esc>", focus_files, map_opts)
+    vim.keymap.set("n", "<Tab>", focus_files, map_opts)
+  end
   vim.keymap.set("n", "g", function()
     local ok, sb = pcall(require, "blue.sidebar")
     if ok and type(sb.pick_diff_scope) == "function" then
@@ -403,15 +416,19 @@ vim.api.nvim_create_autocmd("FileType", {
   group = diffview_group,
   pattern = { "DiffviewFiles", "DiffviewFileHistory" },
   callback = function(ev)
-    bind_diffview_close(ev.buf)
+    bind_diffview_keys(ev.buf, true)
   end,
 })
 vim.api.nvim_create_autocmd("BufEnter", {
   group = diffview_group,
   callback = function(ev)
+    local ft = vim.bo[ev.buf].filetype
+    if ft == "DiffviewFiles" or ft == "DiffviewFileHistory" then
+      return
+    end
     local name = vim.api.nvim_buf_get_name(ev.buf)
     if name:match("^diffview://") then
-      bind_diffview_close(ev.buf)
+      bind_diffview_keys(ev.buf, false)
     end
   end,
 })

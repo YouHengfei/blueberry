@@ -344,9 +344,10 @@ assert(cur_item and (cur_item.kind == "task" or cur_item.kind == "space_task") a
 -- Mouse & 1/2/3/o rail keymaps + global <leader>1/2/3 keymaps
 assert(vim.fn.maparg("<LeftRelease>", "n", false, true).lhs ~= nil, "<LeftRelease> must be bound")
 assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMouse> must be bound")
-for _, k in ipairs({{ "1", "2", "3", "o", "g", "H" }}) do
+for _, k in ipairs({{ "1", "2", "3", "o", "za", "zo", "zc", "<Left>", "<Right>", "g", "H" }}) do
   assert(vim.fn.maparg(k, "n", false, true).lhs ~= nil, "rail keymap missing: " .. k)
 end
+assert(vim.fn.maparg("<Space>", "n", false, true).lhs == nil, "sidebar must not map <Space> alone (conflicts with <leader>)")
 for _, gk in ipairs({{ " 1", " 2", " 3" }}) do
   assert(vim.fn.maparg(gk, "n", false, true).lhs ~= nil, "global mode keymap missing: " .. gk)
 end
