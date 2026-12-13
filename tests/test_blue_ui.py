@@ -51,6 +51,7 @@ class BlueUILauncherTests(unittest.TestCase):
             "nvim/lua/plugins.lua",
             "nvim/lazy-lock.json",
             "nvim/lua/blue/init.lua",
+            "nvim/lua/blue/chrome.lua",
             "nvim/lua/blue/coord.lua",
             "nvim/lua/blue/sidebar.lua",
             "nvim/lua/blue/watch.lua",
@@ -167,7 +168,7 @@ class BlueUIHeadlessNeovimTests(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         proc = subprocess.run(
-            ["nvim", "--headless", "-u", str(NVIM_INIT), "-c", f"luafile {script}", "-c", "qa!"],
+            ["nvim", "--headless", "-u", str(NVIM_INIT), "--cmd", "set columns=120 lines=35", "-c", f"luafile {script}", "-c", "qa!"],
             cwd=self.repo, env=env, capture_output=True, text=True, timeout=20,
         )
         return proc
@@ -204,10 +205,15 @@ assert(prompt:find("rev=", 1, true) ~= nil)
 local norm, nerr = coord.normalize_entry_text({{ "  line one $VAR  ", "  `backtick` line two  " }})
 assert(nerr == nil and norm == "line one $VAR `backtick` line two")
 
--- Pure sidebar rendering (default + expanded closed/claims + ASCII mode)
-local r1 = sidebar.build_render(parsed, {{ selected_task = "api_refactor", closed_expanded = true, claims_expanded = true }}, 34)
+-- Pure sidebar rendering (dual-section Cockpit v2 + expanded closed/claims)
+local r1 = sidebar.build_render(parsed, {{ root = root, selected_task = "api_refactor", closed_expanded = true, claims_expanded = true }}, 32)
 local joined = table.concat(r1.lines, "\\n")
-assert(joined:find("ATTENTION (1)", 1, true) ~= nil)
+assert(joined:find("Search or run", 1, true) ~= nil)
+assert(joined:find("SPACES / TASKS", 1, true) ~= nil)
+assert(joined:find("AGENTS / QUEUE", 1, true) ~= nil)
+assert(joined:find("Needs you (1)", 1, true) ~= nil)
+assert(joined:find("Working (1)", 1, true) ~= nil)
+assert(joined:find("Closed (2)", 1, true) ~= nil)
 assert(joined:find("[BLK] api_refactor", 1, true) ~= nil)
 assert(joined:find("[RUN] wt_alpha", 1, true) ~= nil)
 assert(joined:find("[DON] old_done", 1, true) ~= nil)
@@ -290,9 +296,16 @@ vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
     def test_ux_autopen_wrap_mouse_diff_help_and_focus(self):
         out_json = self.base / "ux.json"
         lua = f"""
+local blue = require("blue")
+local chrome = require("blue.chrome")
 local coord = require("blue.coord")
 local sidebar = require("blue.sidebar")
 local root = coord.resolve_root({str(self.repo)!r})
+
+-- Responsive width breakpoints
+assert(sidebar.sidebar_width(80) == 0, "narrow <90 cols must auto-hide rail")
+assert(sidebar.sidebar_width(100) == 26, "medium 90..119 cols must use 26")
+assert(sidebar.sidebar_width(130) == 32, "wide >=120 cols must use 32")
 
 sidebar.open(root, "api_refactor")
 local ok_wait = vim.wait(3000, function()
@@ -343,11 +356,47 @@ sidebar.open_help()
 assert(st.help_win == nil, "second open_help should close help float")
 
 -- Dark-series palette: no cterm.reverse or glaring white/neon backgrounds
-for _, grp in ipairs({{ "StatusLine", "RenderMarkdownCode", "RenderMarkdownCodeInline", "RenderMarkdownH1Bg", "Visual", "Pmenu" }}) do
+for _, grp in ipairs({{ "StatusLine", "TabLine", "TabLineFill", "WinBar", "RenderMarkdownCode", "RenderMarkdownCodeInline", "RenderMarkdownH1Bg", "Visual", "Pmenu" }}) do
   local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
   assert(not (hl.cterm and hl.cterm.reverse), grp .. " must not use cterm.reverse")
   assert(hl.ctermbg ~= 15 and hl.ctermbg ~= 14 and hl.ctermbg ~= 10, grp .. " must not use glaring white/neon ctermbg")
 end
+
+-- Top bar tabline & right-pane winbar & unified palette items
+local tl = chrome.tabline()
+assert(tl:find("api_refactor", 1, true) ~= nil, "tabline should show open task tab")
+assert(tl:find("[Board]", 1, true) ~= nil and tl:find("[Files]", 1, true) ~= nil and tl:find("[Changes]", 1, true) ~= nil, "tabline should show mode pills")
+local pitems = chrome.build_palette_items()
+assert(#pitems >= 10, "command palette should include tasks and actions")
+
+-- Viewer-First Mode round-trip on editable stage file + refusal on protected state.md
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/stages/01_plan.md"))
+local sbuf = vim.api.nvim_get_current_buf()
+assert(vim.bo[sbuf].modifiable == true, "editable stage file keeps modifiable=true")
+assert(vim.b[sbuf].blue_edit_mode == false, "editable file starts in [VIEW] mode")
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode maps q to quit")
+assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge")
+
+assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
+assert(vim.b[sbuf].blue_edit_mode == true)
+assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
+assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
+assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
+
+assert(blue.set_edit_mode(sbuf, false) == true, "set_edit_mode(false) returns to [VIEW]")
+assert(vim.b[sbuf].blue_edit_mode == false)
+assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode restores q mapping")
+
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/state.md"))
+local pbuf = vim.api.nvim_get_current_buf()
+assert(blue.set_edit_mode(pbuf, true) == false, "protected state.md must refuse [EDIT] mode")
+
+-- Bottom ~25% log split opens alongside state.md and toggles closed cleanly
+assert(sidebar.toggle_log_split() == true, "toggle_log_split should open runs/ log split")
+assert(st.log_win and vim.api.nvim_win_is_valid(st.log_win), "log_win should be valid")
+assert(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(st.log_win)):match("/runs/01/test%.log$"), "log split should open newest run log")
+assert(sidebar.toggle_log_split() == false, "second toggle_log_split should close log split")
+assert(st.log_win == nil, "log_win should be cleared")
 
 -- Archived README-only task opens its README.md cleanly
 st.closed_expanded = true

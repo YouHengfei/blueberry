@@ -1,6 +1,7 @@
 -- Main entry module for Blueberry's isolated Neovim cockpit (blue-ui).
 
 local coord = require("blue.coord")
+local chrome = require("blue.chrome")
 local sidebar = require("blue.sidebar")
 
 local M = {}
@@ -11,6 +12,12 @@ local config = {
   root = nil,
 }
 
+local VIEW_GUARD_KEYS = {
+  "i", "I", "a", "A", "o", "O",
+  "c", "C", "s", "S", "d", "D",
+  "x", "X", "r", "R", "p", "P", "u",
+}
+
 local function active_workspace_dir()
   local root = config.root or coord.resolve_root()
   local t = sidebar.get_selected_task()
@@ -19,18 +26,104 @@ local function active_workspace_dir()
 end
 
 function M.statusline()
-  local st = sidebar.get_state()
-  local t = sidebar.get_selected_task()
-  local task_str = t and (t.task .. " (rev: " .. (t.board_revision or ""):sub(1, 8) .. ")") or "no task"
-  local ro = coord.is_readonly() and " [RO]" or ""
-  local wrap_tag = vim.wo.wrap and " [WRAP]" or ""
-  return string.format(
-    " Blue%s%s | %s | CAS: %s | Tab: pane | ?: help | q: close %%=%%l:%%c / %%L ",
-    ro,
-    wrap_tag,
-    task_str,
-    st.cas_status or "OK"
-  )
+  return chrome.statusline()
+end
+
+local function is_viewer_eligible(buf)
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then
+    return false
+  end
+  if vim.bo[buf].buftype ~= "" then
+    return false
+  end
+  local ft = vim.bo[buf].filetype
+  if ft == "blue_sidebar" or ft == "blue_composer" then
+    return false
+  end
+  return true
+end
+
+function M.set_edit_mode(buf, enabled)
+  buf = buf or vim.api.nvim_get_current_buf()
+  if not is_viewer_eligible(buf) then
+    return false
+  end
+
+  local is_locked = (vim.b[buf].blue_protected == true) or coord.is_readonly()
+  if enabled and is_locked then
+    vim.notify("blue: read-only file (use h/D/S to update via coord.py)", vim.log.levels.WARN)
+    return false
+  end
+
+  local map_opts = { buffer = buf, silent = true, nowait = true }
+
+  if enabled then
+    vim.b[buf].blue_edit_mode = true
+    for _, key in ipairs({ "q", "<Esc>", "e", "<Space>", "<PageDown>", "<PageUp>" }) do
+      pcall(vim.keymap.del, "n", key, { buffer = buf })
+    end
+    for _, key in ipairs(VIEW_GUARD_KEYS) do
+      pcall(vim.keymap.del, "n", key, { buffer = buf })
+    end
+
+    vim.keymap.set({ "n", "i" }, "<C-s>", function()
+      vim.cmd("stopinsert")
+      local ok_w, err_w = pcall(vim.cmd, "silent write")
+      if not ok_w then
+        vim.notify("blue: write failed: " .. tostring(err_w), vim.log.levels.ERROR)
+        return
+      end
+      M.set_edit_mode(buf, false)
+      vim.notify("blue: saved — back in [VIEW] mode (q to quit)", vim.log.levels.INFO)
+    end, map_opts)
+
+    vim.keymap.set("n", "<Esc><Esc>", function()
+      M.set_edit_mode(buf, false)
+      vim.notify("blue: [VIEW] mode (q to quit)", vim.log.levels.INFO)
+    end, map_opts)
+
+    pcall(vim.cmd, "redrawstatus")
+    return true
+  end
+
+  -- Enter [VIEW] mode
+  vim.b[buf].blue_edit_mode = false
+  pcall(vim.keymap.del, "n", "<C-s>", { buffer = buf })
+  pcall(vim.keymap.del, "i", "<C-s>", { buffer = buf })
+  pcall(vim.keymap.del, "n", "<Esc><Esc>", { buffer = buf })
+
+  vim.keymap.set("n", "q", sidebar.quit_all, map_opts)
+  vim.keymap.set("n", "<Esc>", sidebar.focus, map_opts)
+  vim.keymap.set("n", "<Space>", "<C-f>", { buffer = buf, silent = true })
+  vim.keymap.set("n", "<PageDown>", "<C-f>", { buffer = buf, silent = true })
+  vim.keymap.set("n", "<PageUp>", "<C-b>", { buffer = buf, silent = true })
+
+  if not is_locked then
+    vim.keymap.set("n", "e", function()
+      if M.set_edit_mode(buf, true) then
+        vim.notify("blue: [EDIT] mode — <C-s> save&view · <Space>e or <Esc><Esc> view", vim.log.levels.INFO)
+      end
+    end, map_opts)
+    for _, key in ipairs(VIEW_GUARD_KEYS) do
+      vim.keymap.set("n", key, function()
+        vim.notify("blue: [VIEW] mode — press 'e' to edit", vim.log.levels.INFO)
+      end, map_opts)
+    end
+  end
+
+  pcall(vim.cmd, "redrawstatus")
+  return true
+end
+
+function M.attach_viewer_mode(buf)
+  buf = buf or vim.api.nvim_get_current_buf()
+  if not is_viewer_eligible(buf) then
+    return
+  end
+  if vim.b[buf].blue_edit_mode == true then
+    return
+  end
+  M.set_edit_mode(buf, false)
 end
 
 function M.quote_visual_to_handoff()
@@ -118,8 +211,7 @@ function M.setup(opts)
   config.repo_dir = opts.repo_dir or vim.env.BLUE_REPO_DIR
   config.nvim_dir = opts.nvim_dir
   coord.configure({ repo_dir = config.repo_dir })
-
-  vim.opt.statusline = "%!v:lua.require('blue').statusline()"
+  chrome.setup()
 
   vim.api.nvim_create_user_command("BlueOpen", function(cmd_opts)
     local root = coord.resolve_root(cmd_opts.args ~= "" and cmd_opts.args or nil)
@@ -149,10 +241,26 @@ function M.setup(opts)
     M.quote_visual_to_handoff()
   end, { silent = true, desc = "Blue: Quote lines to Handoff" })
 
+  vim.keymap.set("n", "<C-p>", chrome.open_palette, { silent = true, desc = "Blue: Search or run palette" })
+  vim.keymap.set("n", "<leader>p", chrome.open_palette, { silent = true, desc = "Blue: Search or run palette" })
   vim.keymap.set("n", "<leader>ff", M.pick_files, { silent = true, desc = "Blue: Find files" })
   vim.keymap.set("n", "<leader>fg", M.grep_files, { silent = true, desc = "Blue: git grep" })
-  vim.keymap.set("n", "<leader>b", sidebar.focus, { silent = true, desc = "Blue: Focus sidebar" })
+  vim.keymap.set("n", "<leader>b", sidebar.toggle_rail, { silent = true, desc = "Blue: Toggle left rail" })
+  vim.keymap.set("n", "<leader>d", sidebar.toggle_changes_mode, { silent = true, desc = "Blue: Toggle Changes/Diff" })
+  vim.keymap.set("n", "<leader>e", function()
+    local buf = vim.api.nvim_get_current_buf()
+    local st = sidebar.get_state()
+    if vim.api.nvim_get_current_win() ~= st.win and is_viewer_eligible(buf) and not vim.b[buf].blue_protected and not coord.is_readonly() then
+      local next_edit = not (vim.b[buf].blue_edit_mode == true)
+      if M.set_edit_mode(buf, next_edit) then
+        vim.notify(next_edit and "blue: [EDIT] mode — <C-s> save&view · <Space>e view" or "blue: [VIEW] mode (q to quit)", vim.log.levels.INFO)
+      end
+    else
+      sidebar.switch_mode("files")
+    end
+  end, { silent = true, desc = "Blue: Toggle Edit/View or Files mode" })
   vim.keymap.set("n", "<Tab>", sidebar.toggle_focus, { silent = true, desc = "Blue: Toggle sidebar/right pane" })
+  vim.keymap.set("n", "<S-Tab>", function() chrome.cycle_tab(1) end, { silent = true, desc = "Blue: Next open task tab" })
   vim.keymap.set("n", "<C-q>", sidebar.quit_all, { silent = true, desc = "Blue: Quit cockpit" })
   vim.keymap.set("n", "<leader>w", function()
     local next_wrap = not vim.wo.wrap

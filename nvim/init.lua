@@ -27,6 +27,7 @@ vim.opt.fillchars = { eob = " ", vert = "│" }
 vim.opt.scrolloff = 3
 vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
+vim.opt.showtabline = 2
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
 if colorterm == "truecolor" or colorterm == "24bit" then
@@ -38,6 +39,20 @@ local function apply_dark_palette()
   local palette = {
     StatusLine = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
     StatusLineNC = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    TabLine = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    TabLineFill = { bg = "#16161e", ctermbg = 234, cterm = {} },
+    TabLineSel = { fg = "#c0caf5", bg = "#24283b", ctermfg = 255, ctermbg = 236, bold = true, cterm = { bold = true } },
+    WinBar = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235, cterm = {} },
+    WinBarNC = { fg = "#737aa2", bg = "#16161e", ctermfg = 244, ctermbg = 234, cterm = {} },
+    BlueTabActive = { fg = "#ffffff", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
+    BlueTabInactive = { fg = "#a9b1d6", bg = "#1f2335", ctermfg = 250, ctermbg = 236, cterm = {} },
+    BluePillActive = { fg = "#1a1b26", bg = "#7aa2f7", ctermfg = 234, ctermbg = 111, bold = true, cterm = { bold = true } },
+    BluePillInactive = { fg = "#a9b1d6", bg = "#24283b", ctermfg = 250, ctermbg = 236, cterm = {} },
+    BlueEditBadge = { fg = "#1a1b26", bg = "#e0af68", ctermfg = 234, ctermbg = 215, bold = true, cterm = { bold = true } },
+    BlueViewBadge = { fg = "#9ece6a", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, bold = true, cterm = { bold = true } },
+    BlueSearchBar = { fg = "#a9b1d6", bg = "#24283b", ctermfg = 250, ctermbg = 236, cterm = {} },
+    BlueSpinner = { fg = "#7dcfff", ctermfg = 117, bold = true, cterm = { bold = true } },
+    BlueAge = { fg = "#565f89", ctermfg = 242 },
     CursorLine = { bg = "#24283b", ctermbg = 236, cterm = {} },
     Visual = { fg = "#c0caf5", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, cterm = {} },
     NormalFloat = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235 },
@@ -124,16 +139,18 @@ local function is_protected_path(path)
   return false
 end
 
-local function bind_readonly_return_keys(buf)
-  local map_opts = { buffer = buf, silent = true, nowait = true }
-  local function back_to_sidebar()
-    local ok, sb = pcall(require, "blue.sidebar")
-    if ok then
-      sb.focus()
-    end
+local function attach_viewer(buf)
+  local ok, blue = pcall(require, "blue")
+  if ok and type(blue.attach_viewer_mode) == "function" then
+    blue.attach_viewer_mode(buf)
+  else
+    vim.schedule(function()
+      local ok2, b2 = pcall(require, "blue")
+      if ok2 and vim.api.nvim_buf_is_valid(buf) then
+        b2.attach_viewer_mode(buf)
+      end
+    end)
   end
-  vim.keymap.set("n", "q", back_to_sidebar, map_opts)
-  vim.keymap.set("n", "<Esc>", back_to_sidebar, map_opts)
 end
 
 local function enable_soft_wrap(buf, win)
@@ -160,7 +177,6 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
       vim.b[buf].blue_protected = true
-      bind_readonly_return_keys(buf)
       if vim.fs.normalize(vim.fn.fnamemodify(name, ":p")):match("/%.coworkers/tasks/[^/]+/runs/.+") then
         enable_soft_wrap(buf, vim.api.nvim_get_current_win())
       end
@@ -168,7 +184,38 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
       vim.bo[buf].swapfile = false
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
-      bind_readonly_return_keys(buf)
+    end
+    if vim.bo[buf].buftype == "" then
+      attach_viewer(buf)
+    end
+  end,
+})
+
+local diffview_group = vim.api.nvim_create_augroup("BlueDiffviewClose", { clear = true })
+local function bind_diffview_close(buf)
+  local map_opts = { buffer = buf, silent = true, nowait = true }
+  local function close_dv()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.close_diff_and_return_board) == "function" then
+      sb.close_diff_and_return_board()
+    end
+  end
+  vim.keymap.set("n", "q", close_dv, map_opts)
+  vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+end
+vim.api.nvim_create_autocmd("FileType", {
+  group = diffview_group,
+  pattern = { "DiffviewFiles", "DiffviewFileHistory" },
+  callback = function(ev)
+    bind_diffview_close(ev.buf)
+  end,
+})
+vim.api.nvim_create_autocmd("BufEnter", {
+  group = diffview_group,
+  callback = function(ev)
+    local name = vim.api.nvim_buf_get_name(ev.buf)
+    if name:match("^diffview://") then
+      bind_diffview_close(ev.buf)
     end
   end,
 })
