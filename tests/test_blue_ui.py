@@ -1,0 +1,281 @@
+"""Tests for bin/blue-ui launcher and nvim/ pure-Lua cockpit (headless Neovim tests auto-skip if nvim < 0.10)."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "bin/blue-ui"
+NVIM_INIT = ROOT / "nvim/init.lua"
+HELPER = ROOT / "toolkit/general/tools/coord.py"
+
+spec = importlib.util.spec_from_file_location("coord_blue_ui", HELPER)
+coord = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(coord)
+
+
+def _nvim_version_tuple():
+    nvim = shutil.which("nvim")
+    if not nvim:
+        return None
+    try:
+        proc = subprocess.run([nvim, "--version"], capture_output=True, text=True, timeout=5)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    m = re.search(r"NVIM\s+v(\d+)\.(\d+)", proc.stdout)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)))
+
+
+NVIM_VER = _nvim_version_tuple()
+HAS_NVIM_010 = NVIM_VER is not None and (NVIM_VER[0] > 0 or NVIM_VER[1] >= 10)
+
+
+class BlueUILauncherTests(unittest.TestCase):
+    def test_expected_files_exist_and_launcher_executable(self):
+        self.assertTrue(LAUNCHER.is_file())
+        self.assertTrue(os.access(LAUNCHER, os.X_OK), "bin/blue-ui must be executable")
+        for rel in (
+            "nvim/init.lua",
+            "nvim/lua/blue/init.lua",
+            "nvim/lua/blue/coord.lua",
+            "nvim/lua/blue/sidebar.lua",
+            "nvim/lua/blue/watch.lua",
+            "nvim/lua/blue/health.lua",
+        ):
+            self.assertTrue((ROOT / rel).is_file(), rel)
+
+    def test_help_flag_and_missing_nvim_error(self):
+        help_res = subprocess.run([str(LAUNCHER), "--help"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(help_res.returncode, 0, help_res.stderr)
+        for flag in ("--root", "--task", "--popup", "--readonly", "--sync", "--no-plugins", "--ascii"):
+            self.assertIn(flag, help_res.stdout)
+
+        # Simulate PATH without nvim (keeping bash/readlink/dirname/head available via /usr/bin:/bin)
+        with tempfile.TemporaryDirectory(prefix="blue-no-nvim-") as tmp:
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("PATH", "TMUX")}
+            clean_env["PATH"] = f"{tmp}:/usr/bin:/bin"
+            if not (Path("/usr/bin/nvim").exists() or Path("/bin/nvim").exists()):
+                miss = subprocess.run([str(LAUNCHER)], env=clean_env, capture_output=True, text=True, timeout=5)
+                self.assertEqual(miss.returncode, 127)
+                self.assertIn("Neovim >= 0.10", miss.stderr)
+
+    @unittest.skipUnless(HAS_NVIM_010, "requires Neovim >= 0.10 on PATH")
+    def test_popup_falls_back_cleanly_outside_tmux(self):
+        env = dict(os.environ)
+        env.pop("TMUX", None)
+        with tempfile.TemporaryDirectory(prefix="blue-popup-fallback-") as tmp:
+            env["XDG_DATA_HOME"] = tmp
+            env["XDG_STATE_HOME"] = tmp
+            env["XDG_CACHE_HOME"] = tmp
+            res = subprocess.run(
+                [str(LAUNCHER), "--popup", "--no-plugins", "--", "--headless", "+qa"],
+                env=env, capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("falling back to direct launch", res.stderr)
+
+
+@unittest.skipUnless(HAS_NVIM_010 and os.name == "posix", "requires Neovim >= 0.10 on POSIX")
+class BlueUIHeadlessNeovimTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="blue-ui-nvim-")
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name).resolve()
+        self.repo = self.base / "repo"
+        self.repo.mkdir()
+        self.xdg = self.base / "xdg"
+        self.xdg.mkdir()
+
+        # Initialize disposable Git repo + linked worktree
+        git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self._git(self.repo, git_env, "init", "-q", "--template=")
+        (self.repo / "app.py").write_text("print('hello')\n")
+        self._git(self.repo, git_env, "add", "app.py")
+        self._git(self.repo, git_env, "commit", "-qm", "init")
+        self.wt = self.base / "wt-alpha"
+        self._git(self.repo, git_env, "worktree", "add", "-qb", "task/wt_alpha", str(self.wt))
+
+        # Populate Blueberry coordination state
+        self.store = coord.Store(self.repo)
+        self.store.update("COWORKERS.md", "missing", (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text())
+        self.store.update(coord.SHARED, "missing", (ROOT / "toolkit/general/templates/SHARED.template.md").read_text())
+
+        self.store.init_task("api_refactor", "Refactor API", "planner/p1")
+        self.store.record_entry(
+            "api_refactor", "handoff", "executor/e1", "Hit schema mismatch",
+            state="blocked", next_action="planner/p1 — decide user_id type", blocker="schema mismatch",
+        )
+        self.store.init_task("wt_alpha", "Worktree feature", "planner/p1", workspace="../wt-alpha")
+        self.store.record_entry(
+            "wt_alpha", "handoff", "executor/e2", "Started worktree slice",
+            state="running", next_action="executor/e2 — finish tests",
+        )
+        self.store.init_task("old_done", "Completed task", "planner/p1")
+        self.store.close_task("old_done", "planner/p1", "Shipped cleanly")
+
+        # Add a stage plan, a run log, and an active claim with a dead PID
+        stage_file = self.repo / ".coworkers/tasks/api_refactor/stages/01_plan.md"
+        stage_file.write_text("# Stage 01\n")
+        run_log = self.repo / ".coworkers/tasks/api_refactor/runs/01/test.log"
+        run_log.parent.mkdir(parents=True, exist_ok=True)
+        run_log.write_text("line 1\n")
+        self.store.change_claim("claim", "api_refactor", "executor/e1", ("host/n0/gpu/0",), job="train", pid=999999)
+
+    def _git(self, cwd, env, *args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgSign=false", "-c", f"core.hooksPath={os.devnull}", *args],
+            cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=15,
+        )
+
+    def _run_nvim_lua(self, lua_code, extra_env=None):
+        script = self.base / "probe.lua"
+        script.write_text(lua_code, encoding="utf-8")
+        env = dict(os.environ)
+        env.update({
+            "NVIM_APPNAME": "blue",
+            "BLUE_REPO_DIR": str(ROOT),
+            "BLUE_TARGET_ROOT": str(self.repo),
+            "BLUE_NO_PLUGINS": "1",
+            "XDG_DATA_HOME": str(self.xdg / "data"),
+            "XDG_STATE_HOME": str(self.xdg / "state"),
+            "XDG_CACHE_HOME": str(self.xdg / "cache"),
+        })
+        if extra_env:
+            env.update(extra_env)
+        proc = subprocess.run(
+            ["nvim", "--headless", "-u", str(NVIM_INIT), "-c", f"luafile {script}", "-c", "qa!"],
+            cwd=self.repo, env=env, capture_output=True, text=True, timeout=20,
+        )
+        return proc
+
+    def test_coord_sidebar_watch_protection_cas_and_health(self):
+        out_json = self.base / "result.json"
+        lua = f"""
+local coord = require("blue.coord")
+local sidebar = require("blue.sidebar")
+local watch = require("blue.watch")
+local health = require("blue.health")
+
+local root = coord.resolve_root({str(self.repo)!r})
+local parsed, perr = coord.fetch_status_sync(root)
+assert(perr == nil, "fetch_status_sync failed: " .. tostring(perr))
+assert(parsed.schema_version == 1, "expected schema_version == 1")
+assert(#parsed.attention == 1 and parsed.attention[1].task == "api_refactor")
+assert(#parsed.active == 1 and parsed.active[1].task == "wt_alpha")
+assert(#parsed.closed == 1 and parsed.closed[1].task == "old_done")
+assert(#parsed.claims == 1)
+
+-- Defensive workspace resolution
+local ws_cur = coord.resolve_workspace(root, "(current workspace)")
+assert(ws_cur.path == root and not ws_cur.is_worktree and ws_cur.warning == nil)
+local ws_wt = coord.resolve_workspace(root, "../wt-alpha")
+assert(ws_wt.path == {str(self.wt)!r} and ws_wt.is_worktree and ws_wt.warning == nil)
+local ws_bad = coord.resolve_workspace(root, "../does-not-exist")
+assert(ws_bad.path == root and not ws_bad.is_worktree and ws_bad.warning ~= nil)
+
+-- Canonical pickup prompt & single-line entry normalization
+local prompt = coord.build_pickup_prompt(parsed.attention[1])
+assert(prompt:find("Work on task api_refactor:", 1, true) ~= nil)
+assert(prompt:find("rev=", 1, true) ~= nil)
+local norm, nerr = coord.normalize_entry_text({{ "  line one $VAR  ", "  `backtick` line two  " }})
+assert(nerr == nil and norm == "line one $VAR `backtick` line two")
+
+-- Pure sidebar rendering (default + expanded closed/claims + ASCII mode)
+local r1 = sidebar.build_render(parsed, {{ selected_task = "api_refactor", closed_expanded = true, claims_expanded = true }}, 34)
+local joined = table.concat(r1.lines, "\\n")
+assert(joined:find("ATTENTION (1)", 1, true) ~= nil)
+assert(joined:find("[BLK] api_refactor", 1, true) ~= nil)
+assert(joined:find("[RUN] wt_alpha", 1, true) ~= nil)
+assert(joined:find("[DON] old_done", 1, true) ~= nil)
+assert(joined:find("CLAIMS (1)", 1, true) ~= nil)
+assert(joined:find("[STALE?]", 1, true) ~= nil)
+assert(#r1.highlights > 0)
+
+-- Live sidebar open & extmarks
+sidebar.open(root, "api_refactor")
+local st = sidebar.get_state()
+assert(st.buf and vim.api.nvim_buf_is_valid(st.buf))
+
+-- Read-only buffer protection on all 4 coord-managed files + runs/**, while stages/*.md stays editable
+local function check_ro(rel, expect_ro)
+  vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. rel))
+  local b = vim.api.nvim_get_current_buf()
+  assert(vim.bo[b].modifiable == (not expect_ro), rel .. " modifiable mismatch")
+  assert(vim.bo[b].readonly == expect_ro, rel .. " readonly mismatch")
+end
+check_ro("COWORKERS.md", true)
+check_ro(".coworkers/shared/README.md", true)
+check_ro(".coworkers/tasks/README.md", true)
+check_ro(".coworkers/tasks/api_refactor/state.md", true)
+check_ro(".coworkers/tasks/api_refactor/runs/01/test.log", true)
+check_ro(".coworkers/tasks/api_refactor/stages/01_plan.md", false)
+
+-- Watch signature detects state.md mutation & new tasks
+local sig1 = watch.compute_signature(root)
+
+-- CAS handoff via --msg-file - (preserves $VAR & backticks) + stale exit 3 detection
+local rev0 = parsed.attention[1].board_revision
+local ok_res = coord.handoff(root, {{
+  task = "api_refactor",
+  by = "user/blue-ui",
+  expected = rev0,
+  msg = "Keep $VAR and `ticks` verbatim",
+}})
+assert(ok_res.ok == true and ok_res.exit_code == 0, "handoff failed: " .. tostring(ok_res.error))
+local stale_res = coord.handoff(root, {{
+  task = "api_refactor",
+  by = "user/blue-ui",
+  expected = rev0,
+  msg = "Stale write",
+}})
+assert(stale_res.ok == false and stale_res.exit_code == 3, "expected exit 3 on stale CAS")
+
+local sig2 = watch.compute_signature(root)
+assert(sig1 ~= sig2, "watch signature should change after handoff")
+
+-- Health check runs without Lua error
+local h_ok, h_err = pcall(health.check)
+assert(h_ok, "health.check failed: " .. tostring(h_err))
+
+vim.fn.writefile({{ vim.json.encode({{ status = "ok", rev = ok_res.data.revision }}) }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertTrue(out_json.is_file(), f"probe did not write result: {proc.stderr}")
+        self.assertEqual(json.loads(out_json.read_text())["status"], "ok")
+        board_text = (self.repo / ".coworkers/tasks/api_refactor/state.md").read_text()
+        self.assertIn("Keep $VAR and `ticks` verbatim", board_text)
+
+    def test_readonly_mode_blocks_writes_and_protects_buffers(self):
+        out_json = self.base / "ro.json"
+        lua = f"""
+local coord = require("blue.coord")
+local root = coord.resolve_root({str(self.repo)!r})
+local res = coord.handoff(root, {{ task = "api_refactor", msg = "should fail" }})
+assert(res.ok == false and res.kind == "readonly")
+vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
+local b = vim.api.nvim_get_current_buf()
+assert(vim.bo[b].modifiable == false and vim.bo[b].readonly == true)
+vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua, extra_env={"BLUE_READONLY": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(out_json.read_text().strip(), "OK")
+
+
+if __name__ == "__main__":
+    unittest.main()
