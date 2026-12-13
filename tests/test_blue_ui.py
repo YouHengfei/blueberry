@@ -344,7 +344,7 @@ assert(cur_item and (cur_item.kind == "task" or cur_item.kind == "space_task") a
 -- Mouse & 1/2/3/o rail keymaps + global <leader>1/2/3 keymaps
 assert(vim.fn.maparg("<LeftRelease>", "n", false, true).lhs ~= nil, "<LeftRelease> must be bound")
 assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMouse> must be bound")
-for _, k in ipairs({{ "1", "2", "3", "o" }}) do
+for _, k in ipairs({{ "1", "2", "3", "o", "g", "H" }}) do
   assert(vim.fn.maparg(k, "n", false, true).lhs ~= nil, "rail keymap missing: " .. k)
 end
 for _, gk in ipairs({{ " 1", " 2", " 3" }}) do
@@ -372,15 +372,19 @@ assert(#decor_marks >= 4, "state.md must have State/Stage/Next/Handoff extmarks,
 sidebar.toggle_focus()
 assert(vim.api.nvim_get_current_win() == st.win, "second toggle_focus should return to sidebar")
 
--- Pure-Lua diff opens a read-only ft=diff scratch buffer (not :terminal) even on clean repo
-sidebar.open_diff_for_task()
+-- Pure-Lua diff opens a read-only ft=diff scratch buffer (not :terminal) with g/H scope bindings + smart scope detection
+local clean_scope = sidebar.choose_default_diff_scope(root)
+assert(clean_scope == "history" or clean_scope == "branch" or clean_scope == "working", "unexpected default diff scope: " .. tostring(clean_scope))
+sidebar.open_diff_for_task(nil, "history")
 local dwin = vim.api.nvim_get_current_win()
 local dbuf = vim.api.nvim_win_get_buf(dwin)
 assert(vim.bo[dbuf].buftype == "nofile", "pure-Lua diff must use nofile scratch buffer, not terminal")
 assert(vim.bo[dbuf].filetype == "diff", "pure-Lua diff must set filetype=diff")
 assert(vim.bo[dbuf].modifiable == false, "pure-Lua diff must be read-only")
+assert(vim.fn.maparg("g", "n", false, true).lhs ~= nil, "diff buffer must bind g for scope picker")
+assert(vim.fn.maparg("H", "n", false, true).lhs ~= nil, "diff buffer must bind H for commit history")
 local dlines = vim.api.nvim_buf_get_lines(dbuf, 0, -1, false)
-assert(#dlines >= 3, "pure-Lua diff should include header + fallback latest commit output")
+assert(#dlines >= 3, "pure-Lua history diff should include header + commit log")
 
 -- Help float opens and toggles closed cleanly
 sidebar.open_help()

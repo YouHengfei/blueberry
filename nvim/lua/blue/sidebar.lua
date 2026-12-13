@@ -21,6 +21,7 @@ local ui = {
   data = nil,
   selected_task = nil,
   current_file = nil,
+  diff_scope = "auto",
   attention_only = false,
   spaces_expanded = true,
   expanded_tasks = {},
@@ -911,36 +912,184 @@ function M.open_stage_for_task(task_item)
   end
 end
 
-function M.open_diff_for_task(task_item)
+local function git_run(cwd, args)
+  local cmd = { "git", "-C", cwd }
+  vim.list_extend(cmd, args)
+  local res = vim.system(cmd, { text = true }):wait()
+  return res.code, vim.trim(res.stdout or "")
+end
+
+local function detect_base_branch(cwd)
+  for _, ref in ipairs({ "main", "master", "origin/main", "origin/master" }) do
+    local code = git_run(cwd, { "rev-parse", "--verify", "--quiet", ref })
+    if code == 0 then
+      return ref
+    end
+  end
+  return nil
+end
+
+function M.detect_diff_context(cwd)
+  local ctx = {
+    has_code_dirty = false,
+    has_any_dirty = false,
+    unpushed_count = 0,
+    base_branch = nil,
+    branch_ahead_count = 0,
+  }
+  local st_res = vim.system({ "git", "-C", cwd, "status", "--porcelain" }, { text = true }):wait()
+  local st_out = (st_res.stdout or ""):gsub("[%r%n]+$", "")
+  if st_res.code == 0 and st_out ~= "" then
+    ctx.has_any_dirty = true
+    for _, line in ipairs(vim.split(st_out, "\n", { plain = true, trimempty = true })) do
+      local path = vim.trim(line:sub(4))
+      if path ~= "" and not path:match("^%.coworkers/") and not path:match("^\"%.coworkers/") then
+        ctx.has_code_dirty = true
+        break
+      end
+    end
+  end
+
+  local up_code, up_out = git_run(cwd, { "rev-list", "--count", "@{u}..HEAD" })
+  if up_code == 0 then
+    ctx.unpushed_count = tonumber(up_out) or 0
+  end
+
+  local base = detect_base_branch(cwd)
+  ctx.base_branch = base
+  if base then
+    local br_code, br_out = git_run(cwd, { "rev-list", "--count", base .. "..HEAD" })
+    if br_code == 0 then
+      ctx.branch_ahead_count = tonumber(br_out) or 0
+    end
+  end
+
+  return ctx
+end
+
+function M.choose_default_diff_scope(cwd)
+  local ctx = M.detect_diff_context(cwd)
+  if ctx.has_code_dirty then
+    return "working", ctx
+  elseif ctx.unpushed_count > 0 then
+    return "unpushed", ctx
+  elseif ctx.base_branch and ctx.branch_ahead_count > 0 then
+    return "branch", ctx
+  elseif ctx.has_any_dirty then
+    return "working", ctx
+  end
+  return "history", ctx
+end
+
+function M.pick_diff_scope(task_item)
+  task_item = task_item or M.get_selected_task()
+  local ws = coord.resolve_workspace(ui.root or coord.resolve_root(), task_item and task_item.workspace or "")
+  local ctx = M.detect_diff_context(ws.path)
+  local choices = {
+    { scope = "working", label = "Working Tree (uncommitted edits)" },
+    {
+      scope = "unpushed",
+      label = string.format("Unpushed (@{u}..HEAD, %d commit%s)", ctx.unpushed_count, ctx.unpushed_count == 1 and "" or "s"),
+    },
+    {
+      scope = "branch",
+      label = string.format("Branch vs %s (%d commit%s)", ctx.base_branch or "base", ctx.branch_ahead_count, ctx.branch_ahead_count == 1 and "" or "s"),
+    },
+    { scope = "history", label = "Commit History (commit-by-commit trace)" },
+  }
+  vim.ui.select(choices, {
+    prompt = "Blue Diff Scope (" .. vim.fn.fnamemodify(ws.path, ":t") .. "):",
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(choice)
+    if choice then
+      M.open_diff_for_task(task_item, choice.scope)
+    end
+  end)
+end
+
+function M.open_diff_for_task(task_item, scope)
   task_item = task_item or M.get_selected_task()
   local ws = coord.resolve_workspace(ui.root, task_item and task_item.workspace or "")
   if ws.warning then
     vim.notify("blue: " .. ws.warning, vim.log.levels.WARN)
   end
+
+  local ctx
+  if not scope or scope == "auto" then
+    scope, ctx = M.choose_default_diff_scope(ws.path)
+  else
+    ctx = M.detect_diff_context(ws.path)
+  end
+
+  -- Graceful fallback when explicit scope has no upstream/base
+  if scope == "unpushed" and ctx.unpushed_count == 0 then
+    if ctx.base_branch and ctx.branch_ahead_count > 0 then
+      scope = "branch"
+    elseif ctx.has_any_dirty then
+      scope = "working"
+    else
+      scope = "history"
+    end
+  elseif scope == "branch" and (not ctx.base_branch or ctx.branch_ahead_count == 0) then
+    scope = ctx.has_any_dirty and "working" or "history"
+  end
+
+  ui.diff_scope = scope
   chrome.set_mode("changes")
   local ok_dv = pcall(require, "diffview")
   if ok_dv then
-    vim.cmd("DiffviewOpen -C=" .. vim.fn.fnameescape(ws.path))
+    pcall(vim.cmd, "DiffviewClose")
+    local esc_ws = vim.fn.fnameescape(ws.path)
+    if scope == "unpushed" then
+      vim.cmd("DiffviewOpen -C=" .. esc_ws .. " @{u}")
+      vim.notify(
+        string.format("blue: [Changes: unpushed (%d commits)] — g: scope · H: history · q: back", ctx.unpushed_count),
+        vim.log.levels.INFO
+      )
+    elseif scope == "branch" and ctx.base_branch then
+      vim.cmd("DiffviewOpen -C=" .. esc_ws .. " " .. ctx.base_branch .. "...HEAD")
+      vim.notify(
+        string.format("blue: [Changes: branch vs %s (%d commits)] — g: scope · H: history · q: back", ctx.base_branch, ctx.branch_ahead_count),
+        vim.log.levels.INFO
+      )
+    elseif scope == "history" then
+      vim.cmd("DiffviewFileHistory -C=" .. esc_ws .. " --max-count=30")
+      vim.notify("blue: [Changes: commit history] — g: scope · q: back", vim.log.levels.INFO)
+    else
+      vim.cmd("DiffviewOpen -C=" .. esc_ws)
+      vim.notify("blue: [Changes: working tree] — g: scope · H: history · q: back", vim.log.levels.INFO)
+    end
     return
   end
 
-  local header = "# git diff (" .. ws.path .. ")"
-  local res = vim.system({ "git", "-C", ws.path, "diff", "--no-color" }, { text = true }):wait()
-  local out = vim.trim(res.stdout or "")
-  if out == "" then
-    local staged = vim.system({ "git", "-C", ws.path, "diff", "--cached", "--no-color" }, { text = true }):wait()
-    local staged_out = vim.trim(staged.stdout or "")
-    if staged_out ~= "" then
-      header = "# No unstaged changes — showing staged diff (git diff --cached) in " .. ws.path
-      out = staged_out
-    else
-      local last = vim.system({ "git", "-C", ws.path, "show", "--stat", "-p", "--no-color", "HEAD" }, { text = true }):wait()
-      header = "# Working tree clean in " .. ws.path .. " — showing latest commit (git show --stat -p HEAD)"
-      out = vim.trim(last.stdout or "")
-      if out == "" then
-        out = "(no commits or diff output available)"
+  local header, out = "", ""
+  if scope == "unpushed" then
+    header = string.format("# Unpushed diff (@{u}..HEAD, %d commits) in %s  [g: scope | H: history]", ctx.unpushed_count, ws.path)
+    _, out = git_run(ws.path, { "diff", "--no-color", "@{u}" })
+  elseif scope == "branch" and ctx.base_branch then
+    header = string.format("# Branch diff (%s...HEAD, %d commits) in %s  [g: scope | H: history]", ctx.base_branch, ctx.branch_ahead_count, ws.path)
+    _, out = git_run(ws.path, { "diff", "--no-color", ctx.base_branch .. "...HEAD" })
+  elseif scope == "history" then
+    header = string.format("# Recent commit history (git log -n 20 --stat) in %s  [g: scope]", ws.path)
+    _, out = git_run(ws.path, { "log", "-n", "20", "--stat", "--no-color" })
+  else
+    header = "# git diff (" .. ws.path .. ")  [g: scope | H: history]"
+    _, out = git_run(ws.path, { "diff", "--no-color" })
+    if out == "" then
+      local _, staged_out = git_run(ws.path, { "diff", "--cached", "--no-color" })
+      if staged_out ~= "" then
+        header = "# No unstaged changes — showing staged diff (git diff --cached) in " .. ws.path
+        out = staged_out
+      else
+        header = "# Working tree clean in " .. ws.path .. " — showing latest commit (git show --stat -p HEAD)"
+        _, out = git_run(ws.path, { "show", "--stat", "-p", "--no-color", "HEAD" })
       end
     end
+  end
+  if out == "" then
+    out = "(no commits or diff output available)"
   end
 
   local lines = { header, "" }
@@ -965,6 +1114,8 @@ function M.open_diff_for_task(task_item)
   local map_opts = { buffer = buf, silent = true, nowait = true }
   vim.keymap.set("n", "q", M.quit_all, map_opts)
   vim.keymap.set("n", "<Esc>", M.focus, map_opts)
+  vim.keymap.set("n", "g", function() M.pick_diff_scope(task_item) end, map_opts)
+  vim.keymap.set("n", "H", function() M.open_diff_for_task(task_item, "history") end, map_opts)
 end
 
 function M.close_diff_and_return_board()
@@ -1276,7 +1427,9 @@ function M.open_help()
     "  o / <Space>     Fold / unfold task, stages/, SPACES, Closed, or CLAIMS",
     "  s               Open active stage plan (or task README.md)",
     "  l               Toggle bottom ~25% runs/*.log auto-tail split",
-    "  d / <Space>d    Toggle [Changes] (Diffview or read-only diff buffer)",
+    "  d / <Space>d    Toggle [Changes] (smart auto-scope: working/unpushed/branch/history)",
+    "  g               Diff Scope picker (Working / Unpushed / Branch / Commit History)",
+    "  H               Open Commit History trace (commit-by-commit code diff)",
     "  p               Copy task pickup prompt to clipboard (OSC 52)",
     "  h / D / S       Handoff / Decide / State transition (CAS-safe)",
     "  x               Release claim under cursor (with confirmation)",
@@ -1416,13 +1569,25 @@ local function bind_keymaps(buf)
 
   vim.keymap.set("n", "d", function()
     local item = item_under_cursor()
-    local t = (item and item.kind == "task") and item.task or M.get_selected_task()
+    local t = (item and (item.kind == "task" or item.kind == "space_task")) and item.task or M.get_selected_task()
     if t then
       ui.selected_task = t.task
       chrome.ensure_tab(t.task)
       M.render()
     end
-    M.open_diff_for_task(t)
+    M.open_diff_for_task(t, "auto")
+  end, opts)
+
+  vim.keymap.set("n", "g", function()
+    local item = item_under_cursor()
+    local t = (item and (item.kind == "task" or item.kind == "space_task")) and item.task or M.get_selected_task()
+    M.pick_diff_scope(t)
+  end, opts)
+
+  vim.keymap.set("n", "H", function()
+    local item = item_under_cursor()
+    local t = (item and (item.kind == "task" or item.kind == "space_task")) and item.task or M.get_selected_task()
+    M.open_diff_for_task(t, "history")
   end, opts)
 
   vim.keymap.set("n", "l", function()

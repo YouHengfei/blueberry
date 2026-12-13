@@ -81,6 +81,9 @@ function M.setup(repo_nvim_dir)
           diff_buf_win_enter = function(bufnr, winid)
             if type(_G.BlueApplyDiffWindowOpts) == "function" then
               _G.BlueApplyDiffWindowOpts(winid)
+              vim.schedule(function()
+                _G.BlueApplyDiffWindowOpts(winid)
+              end)
             else
               vim.wo[winid].wrap = true
               vim.wo[winid].linebreak = true
@@ -106,6 +109,18 @@ function M.setup(repo_nvim_dir)
               end
               vim.keymap.set("n", "q", close_dv, map_opts)
               vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+              vim.keymap.set("n", "g", function()
+                local ok_sb, sb = pcall(require, "blue.sidebar")
+                if ok_sb and type(sb.pick_diff_scope) == "function" then
+                  sb.pick_diff_scope()
+                end
+              end, map_opts)
+              vim.keymap.set("n", "H", function()
+                local ok_sb, sb = pcall(require, "blue.sidebar")
+                if ok_sb and type(sb.open_diff_for_task) == "function" then
+                  sb.open_diff_for_task(nil, "history")
+                end
+              end, map_opts)
             end
           end,
         },

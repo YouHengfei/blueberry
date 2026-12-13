@@ -386,6 +386,18 @@ local function bind_diffview_close(buf)
   end
   vim.keymap.set("n", "q", close_dv, map_opts)
   vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+  vim.keymap.set("n", "g", function()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.pick_diff_scope) == "function" then
+      sb.pick_diff_scope()
+    end
+  end, map_opts)
+  vim.keymap.set("n", "H", function()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.open_diff_for_task) == "function" then
+      sb.open_diff_for_task(nil, "history")
+    end
+  end, map_opts)
 end
 vim.api.nvim_create_autocmd("FileType", {
   group = diffview_group,

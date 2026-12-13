@@ -320,6 +320,22 @@ function M.build_palette_items()
       end,
     },
     {
+      text = "Action: Diff Scope Picker (Working / Unpushed / Branch / History) (g)",
+      run = function()
+        if sb then
+          sb.pick_diff_scope()
+        end
+      end,
+    },
+    {
+      text = "Action: Commit History Trace (H)",
+      run = function()
+        if sb then
+          sb.open_diff_for_task(nil, "history")
+        end
+      end,
+    },
+    {
       text = "Action: Toggle Bottom Log Split (l)",
       run = function()
         if sb then
