@@ -44,22 +44,30 @@ local function apply_dark_palette()
     TabLine = { fg = "#8b949e", bg = "#16161e", ctermfg = 246, ctermbg = 234, cterm = {} },
     TabLineFill = { bg = "#16161e", ctermbg = 234, cterm = {} },
     TabLineSel = { fg = "#c0caf5", bg = "#24283b", ctermfg = 255, ctermbg = 236, bold = true, cterm = { bold = true } },
-    WinBar = { fg = "#c0caf5", bg = "#1a1b26", ctermfg = 252, ctermbg = 235, cterm = {} },
-    WinBarNC = { fg = "#8b949e", bg = "#16161e", ctermfg = 246, ctermbg = 234, cterm = {} },
+    WinBar = { fg = "#c0caf5", bg = "#24283b", ctermfg = 252, ctermbg = 237, underline = true, cterm = { underline = true } },
+    WinBarNC = { fg = "#8b949e", bg = "#1c1f2e", ctermfg = 246, ctermbg = 235, underline = true, cterm = { underline = true } },
+    BlueHeader = { fg = "#79c0ff", ctermfg = 75, bold = true, cterm = { bold = true } },
+    BlueSection = { fg = "#d2a8ff", ctermfg = 177, bold = true, cterm = { bold = true } },
+    BlueAttention = { fg = "#ff7b72", ctermfg = 203, bold = true, cterm = { bold = true } },
+    BlueStale = { fg = "#ff7b72", ctermfg = 203, bold = true, cterm = { bold = true } },
+    BlueReview = { fg = "#ffd166", ctermfg = 221, bold = true, cterm = { bold = true } },
+    BlueRunning = { fg = "#56d4ff", ctermfg = 81, bold = true, cterm = { bold = true } },
+    BlueReady = { fg = "#7ee787", ctermfg = 114, bold = true, cterm = { bold = true } },
     BlueTabActive = { fg = "#ffffff", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
     BlueTabInactive = { fg = "#a9b1d6", bg = "#1f2335", ctermfg = 250, ctermbg = 236, cterm = {} },
     BluePillActive = { fg = "#1a1b26", bg = "#7aa2f7", ctermfg = 234, ctermbg = 111, bold = true, cterm = { bold = true } },
     BluePillInactive = { fg = "#a9b1d6", bg = "#24283b", ctermfg = 250, ctermbg = 236, cterm = {} },
-    BlueEditBadge = { fg = "#1a1b26", bg = "#e0af68", ctermfg = 234, ctermbg = 215, bold = true, cterm = { bold = true } },
-    BlueViewBadge = { fg = "#9ece6a", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, bold = true, cterm = { bold = true } },
+    BlueEditBadge = { fg = "#1a1b26", bg = "#ffd166", ctermfg = 234, ctermbg = 221, bold = true, cterm = { bold = true } },
+    BlueViewBadge = { fg = "#7ee787", bg = "#1e2b24", ctermfg = 114, ctermbg = 22, bold = true, cterm = { bold = true } },
     BlueSearchBar = { fg = "#a9b1d6", bg = "#24283b", ctermfg = 250, ctermbg = 236, cterm = {} },
-    BlueSpinner = { fg = "#7dcfff", ctermfg = 117, bold = true, cterm = { bold = true } },
+    BlueSpinner = { fg = "#56d4ff", ctermfg = 81, bold = true, cterm = { bold = true } },
     BlueAge = { fg = "#8b949e", ctermfg = 245 },
     BlueMuted = { fg = "#8b949e", ctermfg = 246 },
     BlueClosed = { fg = "#8b949e", ctermfg = 246 },
-    BlueFieldLabel = { fg = "#7aa2f7", ctermfg = 111, bold = true, cterm = { bold = true } },
-    BlueStageValue = { fg = "#bb9af7", ctermfg = 141, bold = true, cterm = { bold = true } },
-    BlueNextValue = { fg = "#7dcfff", ctermfg = 117, bold = true, cterm = { bold = true } },
+    BlueFieldLabel = { fg = "#79c0ff", ctermfg = 75, bold = true, cterm = { bold = true } },
+    BlueStageValue = { fg = "#d2a8ff", ctermfg = 177, bold = true, cterm = { bold = true } },
+    BlueNextValue = { fg = "#56d4ff", ctermfg = 81, bold = true, cterm = { bold = true } },
+    BlueCurrentFile = { fg = "#ffffff", ctermfg = 255, bold = true, cterm = { bold = true } },
     BlueHandoffMeta = { fg = "#8b949e", ctermfg = 246 },
     CursorLine = { bg = "#24283b", ctermbg = 236, cterm = {} },
     Visual = { fg = "#c0caf5", bg = "#2e3c64", ctermfg = 255, ctermbg = 24, cterm = {} },
@@ -70,14 +78,14 @@ local function apply_dark_palette()
     WinSeparator = { fg = "#3b4261", bg = "NONE", ctermfg = 238, ctermbg = "NONE" },
     Pmenu = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
     PmenuSel = { fg = "#ffffff", bg = "#33467c", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
-    RenderMarkdownH1Bg = { fg = "#89b4fa", bg = "#1e2436", ctermfg = 111, ctermbg = 236, bold = true, cterm = { bold = true } },
-    RenderMarkdownH2Bg = { fg = "#7dcfff", bg = "#1b2630", ctermfg = 117, ctermbg = 235, bold = true, cterm = { bold = true } },
-    RenderMarkdownH3Bg = { fg = "#bb9af7", bg = "#221f33", ctermfg = 141, ctermbg = 235, bold = true, cterm = { bold = true } },
-    RenderMarkdownH4Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
-    RenderMarkdownH5Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
-    RenderMarkdownH6Bg = { fg = "#9ece6a", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownH1Bg = { fg = "#79c0ff", bg = "#1e2436", ctermfg = 75, ctermbg = 236, bold = true, cterm = { bold = true } },
+    RenderMarkdownH2Bg = { fg = "#56d4ff", bg = "#1b2630", ctermfg = 81, ctermbg = 235, bold = true, cterm = { bold = true } },
+    RenderMarkdownH3Bg = { fg = "#d2a8ff", bg = "#221f33", ctermfg = 177, ctermbg = 235, bold = true, cterm = { bold = true } },
+    RenderMarkdownH4Bg = { fg = "#7ee787", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownH5Bg = { fg = "#7ee787", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
+    RenderMarkdownH6Bg = { fg = "#7ee787", bg = "#1d2524", ctermfg = 114, ctermbg = 235 },
     RenderMarkdownCode = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
-    RenderMarkdownCodeInline = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
+    RenderMarkdownCodeInline = { fg = "#79c0ff", bg = "#222738", ctermfg = 117, ctermbg = 236, cterm = {} },
     RenderMarkdownTableHead = { fg = "#89b4fa", ctermfg = 111, bold = true, cterm = { bold = true } },
     RenderMarkdownTableRow = { fg = "#a9b1d6", ctermfg = 250 },
     RenderMarkdownTableFill = { bg = "NONE", ctermbg = "NONE" },
@@ -204,9 +212,11 @@ local function apply_view_margins(buf, win)
     vim.wo[win].number = false
     vim.wo[win].relativenumber = false
     vim.wo[win].signcolumn = "no"
+    vim.wo[win].statuscolumn = "  "
   elseif vim.bo[buf].buftype == "" then
     vim.wo[win].number = true
     vim.wo[win].signcolumn = "yes"
+    vim.wo[win].statuscolumn = ""
   end
 end
 

@@ -57,6 +57,7 @@ local function sync_window_margins(buf, edit_enabled)
         vim.wo[w].number = edit_enabled
         vim.wo[w].relativenumber = false
         vim.wo[w].signcolumn = edit_enabled and "yes" or "no"
+        vim.wo[w].statuscolumn = edit_enabled and "" or "  "
       end
     end
   end

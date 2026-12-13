@@ -207,15 +207,28 @@ function M.winbar()
   local rev_str = rev ~= "" and ("rev: " .. rev) or "archived"
   local state_str = t and (t.state or ""):upper() or "-"
 
+  local state_low = t and vim.trim(t.state or ""):lower() or ""
+  local state_hl = "%#BlueMuted#"
+  if state_low == "blocked" then
+    state_hl = "%#BlueAttention#"
+  elseif state_low == "review" then
+    state_hl = "%#BlueReview#"
+  elseif state_low == "running" then
+    state_hl = "%#BlueRunning#"
+  elseif state_low == "ready" then
+    state_hl = "%#BlueReady#"
+  end
+
   local sep = (vim.env.BLUE_ASCII == "1") and "|" or "│"
   local left = string.format(
-    "%%#WinBar# Task: %s  %s  %s  %s  %s  %s  [%s] ",
+    "%%#WinBar# Task: %s  %s  %s  %s  %s  %s  %s[%s]%%#WinBar# ",
     escape_stl(task_name),
     sep,
     escape_stl(short_path(ws.path)),
     sep,
     escape_stl(rev_str),
     sep,
+    state_hl,
     escape_stl(state_str)
   )
 

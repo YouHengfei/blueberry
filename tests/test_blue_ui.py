@@ -350,8 +350,10 @@ assert(rwin ~= st.win, "toggle_focus should move to right pane")
 local rbuf = vim.api.nvim_win_get_buf(rwin)
 assert(vim.api.nvim_buf_get_name(rbuf):match("/%.coworkers/tasks/api_refactor/state%.md$"), "right pane should auto-open state.md")
 assert(vim.wo[rwin].wrap == true and vim.wo[rwin].linebreak == true and vim.wo[rwin].breakindentopt == "shift:2", "state.md must have soft wrap + hanging indent")
-assert(vim.wo[rwin].number == false and vim.wo[rwin].signcolumn == "no", "Markdown [VIEW] must hide line numbers and signcolumn")
+assert(vim.wo[rwin].number == false and vim.wo[rwin].signcolumn == "no" and vim.wo[rwin].statuscolumn == "  ", "Markdown [VIEW] must hide margins and add 2-space left padding")
 assert(vim.bo[rbuf].swapfile == false, "protected state.md must disable swapfile")
+assert(chrome.winbar():find("%#BlueAttention#", 1, true) ~= nil, "winbar should color-code blocked state with BlueAttention")
+assert(st.current_file == vim.fs.normalize(root .. "/.coworkers/tasks/api_refactor/state.md"), "sidebar should track current_file")
 assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "protected state.md must map q back to sidebar")
 local decor_ns = vim.api.nvim_get_namespaces()["blue_board_decor"]
 assert(decor_ns ~= nil, "blue_board_decor namespace must exist")
@@ -388,6 +390,12 @@ for _, grp in ipairs({{ "BlueMuted", "BlueClosed", "BlueAge" }}) do
   local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
   assert(hl.ctermfg and hl.ctermfg >= 245, grp .. " muted contrast too dim: " .. tostring(hl.ctermfg))
 end
+local wb_hl = vim.api.nvim_get_hl(0, {{ name = "WinBar", link = false }})
+assert(wb_hl.underline == true and wb_hl.ctermbg and wb_hl.ctermbg >= 237, "WinBar must be visually separated with underline and elevated bg")
+local attn_hl = vim.api.nvim_get_hl(0, {{ name = "BlueAttention", link = false }})
+assert(attn_hl.ctermfg == 203, "BlueAttention should use vibrant coral-red (ctermfg=203)")
+local cf_hl = vim.api.nvim_get_hl(0, {{ name = "BlueCurrentFile", link = false }})
+assert(cf_hl.ctermfg == 255 and cf_hl.bold == true, "BlueCurrentFile should be bold white (ctermfg=255)")
 for _, grp in ipairs({{ "DiffAdd", "DiffDelete", "diffAdded", "diffRemoved" }}) do
   local hl = vim.api.nvim_get_hl(0, {{ name = grp, link = false }})
   assert(hl.bg ~= nil and hl.ctermbg ~= nil, grp .. " must define dark diff background")
@@ -411,14 +419,14 @@ assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge"
 
 assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
 assert(vim.b[sbuf].blue_edit_mode == true)
-assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes", "[EDIT] mode restores line numbers and signcolumn")
+assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "", "[EDIT] mode restores line numbers/signcolumn and clears padding")
 assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
 assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
 assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
 
 assert(blue.set_edit_mode(sbuf, false) == true, "set_edit_mode(false) returns to [VIEW]")
 assert(vim.b[sbuf].blue_edit_mode == false)
-assert(vim.wo[vim.api.nvim_get_current_win()].number == false and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "no", "[VIEW] mode hides line numbers and signcolumn again")
+assert(vim.wo[vim.api.nvim_get_current_win()].number == false and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "no" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "  ", "[VIEW] mode hides margins and restores left padding")
 assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode restores q mapping")
 
 vim.cmd("edit " .. vim.fn.fnameescape(root .. "/.coworkers/tasks/api_refactor/state.md"))

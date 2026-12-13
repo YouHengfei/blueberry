@@ -20,6 +20,7 @@ local ui = {
   log_win = nil,
   data = nil,
   selected_task = nil,
+  current_file = nil,
   attention_only = false,
   spaces_expanded = true,
   expanded_tasks = {},
@@ -164,15 +165,16 @@ end
 
 function M.setup_highlights()
   local defs = {
-    BlueHeader = { bold = true, fg = "#7aa2f7", ctermfg = 12 },
-    BlueSection = { bold = true, fg = "#bb9af7", ctermfg = 13 },
-    BlueAttention = { bold = true, fg = "#f7768e", ctermfg = 9 },
-    BlueRunning = { bold = true, fg = "#7dcfff", ctermfg = 14 },
-    BlueReview = { bold = true, fg = "#e0af68", ctermfg = 11 },
-    BlueReady = { fg = "#9ece6a", ctermfg = 10 },
+    BlueHeader = { bold = true, fg = "#79c0ff", ctermfg = 75 },
+    BlueSection = { bold = true, fg = "#d2a8ff", ctermfg = 177 },
+    BlueAttention = { bold = true, fg = "#ff7b72", ctermfg = 203 },
+    BlueRunning = { bold = true, fg = "#56d4ff", ctermfg = 81 },
+    BlueReview = { bold = true, fg = "#ffd166", ctermfg = 221 },
+    BlueReady = { bold = true, fg = "#7ee787", ctermfg = 114 },
     BlueClosed = { fg = "#8b949e", ctermfg = 246 },
     BlueMuted = { fg = "#8b949e", ctermfg = 246 },
-    BlueStale = { bold = true, fg = "#f7768e", ctermfg = 9 },
+    BlueStale = { bold = true, fg = "#ff7b72", ctermfg = 203 },
+    BlueCurrentFile = { bold = true, fg = "#ffffff", ctermfg = 255 },
   }
   for name, spec in pairs(defs) do
     spec.default = true
@@ -291,11 +293,19 @@ function M.build_render(data, ui_state, width)
           local stages = list_task_stage_files(root, t.task)
           local ws = coord.resolve_workspace(root, t.workspace or "")
 
+          local cur_file = ui_state.current_file
+          local function is_cur(p)
+            if not cur_file or cur_file == "" then
+              return false
+            end
+            return vim.fs.normalize(vim.fn.fnamemodify(p, ":p")) == cur_file
+          end
+
           if vim.uv.fs_stat(state_p) then
             local has_more = vim.uv.fs_stat(readme_p) ~= nil or #stages > 0 or ws.is_worktree
             local br = has_more and tee or ell
             local spfx = "    " .. br .. " "
-            push(spfx .. truncate("state.md", math.max(6, width - vim.fn.strdisplaywidth(spfx))), "BlueMuted", {
+            push(spfx .. truncate("state.md", math.max(6, width - vim.fn.strdisplaywidth(spfx))), is_cur(state_p) and "BlueCurrentFile" or "BlueMuted", {
               kind = "file",
               task = t,
               path = state_p,
@@ -306,7 +316,7 @@ function M.build_render(data, ui_state, width)
             local has_more = #stages > 0 or ws.is_worktree
             local br = has_more and tee or ell
             local rpfx = "    " .. br .. " "
-            push(rpfx .. truncate("README.md", math.max(6, width - vim.fn.strdisplaywidth(rpfx))), "BlueMuted", {
+            push(rpfx .. truncate("README.md", math.max(6, width - vim.fn.strdisplaywidth(rpfx))), is_cur(readme_p) and "BlueCurrentFile" or "BlueMuted", {
               kind = "file",
               task = t,
               path = readme_p,
@@ -328,16 +338,23 @@ function M.build_render(data, ui_state, width)
               for s_idx, fname in ipairs(stages) do
                 local stem = fname:gsub("%.md$", "")
                 local is_active = (active_stage ~= "" and stem == active_stage)
+                local full_sp = tdir .. "/stages/" .. fname
+                local is_open = is_cur(full_sp)
                 local s_br = (s_idx < #stages) and tee or ell
                 local lead = is_active and (ic.dot .. " ") or ""
                 local fpfx = "      " .. s_br .. " " .. lead
                 local flabel = truncate(stem, math.max(6, width - vim.fn.strdisplaywidth(fpfx)))
-                push(fpfx .. flabel, is_active and "BlueStageValue" or "BlueMuted", {
+                local row_hl = is_open and "BlueCurrentFile" or (is_active and "BlueStageValue" or "BlueMuted")
+                local slnum = push(fpfx .. flabel, row_hl, {
                   kind = "file",
                   task = t,
-                  path = tdir .. "/stages/" .. fname,
+                  path = full_sp,
                   label = fname,
                 })
+                if is_active and is_open then
+                  local dot_start = #("      " .. s_br .. " ")
+                  table.insert(highlights, { line = slnum - 1, col = dot_start, end_col = dot_start + #ic.dot, hl = "BlueStageValue" })
+                end
               end
             end
           end
@@ -548,6 +565,8 @@ local function open_in_right_pane(filepath, tail_log, focus_right)
     return
   end
   apply_right_winbar(rwin)
+  ui.current_file = vim.fs.normalize(vim.fn.fnamemodify(filepath, ":p"))
+  M.render()
   if tail_log then
     local buf = vim.api.nvim_get_current_buf()
     watch.attach_log_tail(buf, rwin)
