@@ -196,6 +196,40 @@ end
 
 local PROSE_FTS = { markdown = true, text = true, log = true, diff = true }
 
+local function is_diff_win_or_buf(buf, win)
+  if win and vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then
+    return true
+  end
+  if buf and vim.api.nvim_buf_is_valid(buf) then
+    local name = vim.api.nvim_buf_get_name(buf)
+    if name:match("^diffview://") then
+      return true
+    end
+  end
+  return false
+end
+
+local function apply_diff_window_opts(win)
+  if not win or not vim.api.nvim_win_is_valid(win) then
+    return
+  end
+  local cfg = vim.api.nvim_win_get_config(win)
+  if cfg.relative ~= "" then
+    return
+  end
+  vim.wo[win].wrap = true
+  vim.wo[win].linebreak = true
+  vim.wo[win].breakindent = false
+  vim.wo[win].foldenable = false
+  vim.wo[win].conceallevel = 0
+  vim.wo[win].number = true
+  vim.wo[win].relativenumber = false
+  vim.wo[win].signcolumn = "no"
+  vim.wo[win].statuscolumn = ""
+end
+
+_G.BlueApplyDiffWindowOpts = apply_diff_window_opts
+
 local function apply_view_margins(buf, win)
   if not win or not vim.api.nvim_win_is_valid(win) then
     return
@@ -205,7 +239,11 @@ local function apply_view_margins(buf, win)
     return
   end
   local ft = vim.bo[buf].filetype
-  if ft == "blue_sidebar" then
+  if ft == "blue_sidebar" or ft == "DiffviewFiles" or ft == "DiffviewFileHistory" then
+    return
+  end
+  if is_diff_win_or_buf(buf, win) then
+    apply_diff_window_opts(win)
     return
   end
   if PROSE_FTS[ft] and vim.b[buf].blue_edit_mode ~= true then
@@ -372,25 +410,40 @@ vim.api.nvim_create_autocmd("FileType", {
   pattern = { "markdown", "text", "log", "diff", "lua", "c", "vim" },
   callback = function(ev)
     local ft = ev.match
-    local win = vim.api.nvim_get_current_win()
-    if ft == "markdown" or ft == "text" or ft == "log" or ft == "diff" then
-      enable_soft_wrap(ev.buf, win)
+    local wins = vim.fn.win_findbuf(ev.buf)
+    if #wins == 0 then
+      wins = { vim.api.nvim_get_current_win() }
     end
-    if ft == "markdown" and vim.api.nvim_win_is_valid(win) then
-      vim.wo[win].conceallevel = 2
-      vim.wo[win].concealcursor = "nc"
+    for _, win in ipairs(wins) do
+      if is_diff_win_or_buf(ev.buf, win) then
+        apply_diff_window_opts(win)
+      else
+        if ft == "markdown" or ft == "text" or ft == "log" or ft == "diff" then
+          enable_soft_wrap(ev.buf, win)
+        end
+        if ft == "markdown" and vim.api.nvim_win_is_valid(win) then
+          vim.wo[win].conceallevel = 2
+          vim.wo[win].concealcursor = "nc"
+        end
+        apply_view_margins(ev.buf, win)
+      end
     end
     if ft == "markdown" or ft == "diff" or ft == "lua" or ft == "c" or ft == "vim" then
       pcall(vim.treesitter.start, ev.buf)
     end
-    apply_view_margins(ev.buf, win)
     decorate_board_buffer(ev.buf)
   end,
 })
 vim.api.nvim_create_autocmd({ "BufWinEnter", "BufReadPost", "TextChanged" }, {
   group = ft_ux_group,
   callback = function(ev)
-    apply_view_margins(ev.buf, vim.api.nvim_get_current_win())
+    local wins = vim.fn.win_findbuf(ev.buf)
+    if #wins == 0 then
+      wins = { vim.api.nvim_get_current_win() }
+    end
+    for _, win in ipairs(wins) do
+      apply_view_margins(ev.buf, win)
+    end
     decorate_board_buffer(ev.buf)
   end,
 })

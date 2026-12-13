@@ -49,6 +49,20 @@ function M.setup(repo_nvim_dir)
         heading = { enabled = true },
         checkbox = { enabled = true },
         sign = { enabled = false },
+        ignore = function(buf)
+          if not buf or not vim.api.nvim_buf_is_valid(buf) then
+            return false
+          end
+          if vim.api.nvim_buf_get_name(buf):match("^diffview://") then
+            return true
+          end
+          for _, w in ipairs(vim.fn.win_findbuf(buf)) do
+            if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
+              return true
+            end
+          end
+          return false
+        end,
         pipe_table = {
           preset = "round",
           style = "full",
@@ -63,6 +77,38 @@ function M.setup(repo_nvim_dir)
       opts = {
         use_icons = false,
         enhanced_diff_hl = true,
+        hooks = {
+          diff_buf_win_enter = function(bufnr, winid)
+            if type(_G.BlueApplyDiffWindowOpts) == "function" then
+              _G.BlueApplyDiffWindowOpts(winid)
+            else
+              vim.wo[winid].wrap = true
+              vim.wo[winid].linebreak = true
+              vim.wo[winid].breakindent = false
+              vim.wo[winid].foldenable = false
+              vim.wo[winid].conceallevel = 0
+              vim.wo[winid].number = true
+              vim.wo[winid].relativenumber = false
+              vim.wo[winid].signcolumn = "no"
+              vim.wo[winid].statuscolumn = ""
+            end
+            local ok_rm, rm = pcall(require, "render-markdown")
+            if ok_rm and type(rm.buf_disable) == "function" then
+              pcall(rm.buf_disable, bufnr)
+            end
+            if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+              local map_opts = { buffer = bufnr, silent = true, nowait = true }
+              local function close_dv()
+                local ok_sb, sb = pcall(require, "blue.sidebar")
+                if ok_sb and type(sb.close_diff_and_return_board) == "function" then
+                  sb.close_diff_and_return_board()
+                end
+              end
+              vim.keymap.set("n", "q", close_dv, map_opts)
+              vim.keymap.set("n", "<Esc>", close_dv, map_opts)
+            end
+          end,
+        },
       },
     },
     {
