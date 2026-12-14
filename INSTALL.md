@@ -263,8 +263,10 @@ Installed copies change only through this explicit comparison, compatibility-aud
    - Copy updated generic/harness files (including full `.coworkers/tools/coord_lib/`),
      preserve `COWORKERS.md` index entries, boards/claims, task records and unrelated harness
      files; update `Setup provenance` with the new source revision and asset list (and optional
-     `.coworkers/install-manifest.json` recording per-file base SHA-256 and `pre_existed`
-     flags for byte-exact uninstall); refresh `.gitignore` / `info/exclude` entries.
+     `.coworkers/install-manifest.json` recording per-file base SHA-256, `pre_existed`
+     flags, and `marker_block`: `"blueberry:router"` for marked `AGENTS.md` /
+     `.pi/APPEND_SYSTEM.md` / `.claude/rules/blueberry.md` or `"yaml_frontmatter"` for
+     `.agents/rules/blueberry.md`); refresh `.gitignore` / `info/exclude` entries.
 4. **Mandatory post-transfer recheck and report:** after updating tools and completing any
    approved task-asset transfer, run all checks from [Step 4](#4-verify-and-report) and
    mechanically verify cross-task self-consistency under the new version:
@@ -274,11 +276,19 @@ Installed copies change only through this explicit comparison, compatibility-aud
    - `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> status --all --format json`
      — confirm every active and closed task parses cleanly under the upgraded `coord.py` /
      `blue-ui` schema.
+   - **Linked worktree check:** inspect `git -C <target-repository> worktree list`; if any
+     active linked worktrees exist, remind the user (and offer on approval) to refresh
+     untracked local router/skill copies inside those worktrees as well.
+   - **Optional `blue-ui` terminal cockpit notice:** if `blue-ui` is newly available since
+     the previous installed revision or not yet installed on `PATH`, include the optional
+     user-global setup commands (`<blueberry-checkout>/bin/blue-ui --install`,
+     `blue-ui --sync`, `blue-ui --checkhealth`) in the final report—never running them
+     automatically without explicit user approval.
    Report applied, transferred/normalized, skipped and conflicting items with required reload
    commands (and advise starting a fresh session if the router or skills changed). Skip
    repeating the full first-time quick-start card; briefly note only newly added commands,
    skills or tools (for example `coord_lib/`, `coord.py check`, `/task-cleaner`, `/fork-task`,
-   `solo` mode, `migrate-layout`, or optional `blue-ui`).
+   `solo` mode, `migrate-layout`, and optional `blue-ui`).
 
 ## Uninstall procedure
 

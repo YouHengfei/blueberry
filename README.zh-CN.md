@@ -183,8 +183,8 @@ bind-key B display-popup -E -w 92% -h 90% -d "#{pane_current_path}" "~/.local/bi
 更新前先只读审计两类内容：本地已安装资产（coord.py install-diff，含 .coworkers/tools/coord_lib/）以及所有已有任务资产（使用最新版 coord.py check --links --format text 检查）。
 请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md、.pi/skills/ 或 local-tests-cleaner，须经批准后再平滑迁移）。
 若发现任何旧版目录结构、活跃任务 state.md 字段/章节/时间顺序（底部最新）或索引/归档与新版不一致，切勿留下新旧混用状态：须先经我批准停写窗口并做好备份，再对不兼容的活跃任务资产执行无损迁移（coord.py migrate-layout + 仅增量补齐 v3 字段/章节与时间顺序，绝不删改或捏造时间戳、归属、决策、交接或证据路径；已关闭/归档任务的正文结论须逐字节保留，仅对齐索引与归档指针）。若无法停写或我拒绝迁移，则中止不兼容更新并保持旧版不动。
-完成更新与已批准的任务资产迁移后，必须执行自洽性复检：运行 coord.py check --links --format text（须通过 Check: OK，无结构/Schema/链接错误）与 coord.py status --all --format json。不要运行作业、不要执行清理、不要擅自安装全局 blue-ui，也不要 commit/push。
-请报告已更新、已迁移/对齐、已跳过和存在冲突的项目、所需的重载步骤，并简要说明本次新增的命令、技能或工具。
+完成更新与已批准的任务资产迁移后，必须执行自洽性复检：运行 coord.py check --links --format text（须通过 Check: OK，无结构/Schema/链接错误）与 coord.py status --all --format json，并检查 git worktree list 提示是否需要同步刷新活跃 linked worktree 内的本地路由/技能副本。不要运行作业、不要执行清理、不要擅自安装全局 blue-ui，也不要 commit/push。
+请报告已更新、已迁移/对齐、已跳过和存在冲突的项目、所需的重载步骤，简要说明本次新增的命令/技能/工具，并在 blue-ui 为新增或尚未安装时附上可选的 blue-ui 安装命令（--install / --sync，切勿自动执行）。
 全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
 

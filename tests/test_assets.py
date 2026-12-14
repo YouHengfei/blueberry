@@ -210,6 +210,9 @@ class AssetTests(unittest.TestCase):
                          "check --links --format text",
                          "status --all --format json",
                          "No mixed-version state",
+                         "yaml_frontmatter",
+                         "Linked worktree check",
+                         "Optional `blue-ui` terminal cockpit notice",
                          "Never blanket-ignore `.agents/`, `.pi/` or `.claude/`"):
             self.assertIn(required, install)
         pi_adapter = (ROOT / "toolkit/specific/agent-specific/pi/README.md").read_text()

@@ -259,8 +259,8 @@ Compare each installed asset with the source; propose an additive merge that pre
 local modifications, unrelated instructions and other harness resources (including
 clean migration from legacy .pi/APPEND_SYSTEM.md, .pi/skills/, or local-tests-cleaner copies after approval).
 If any existing task layout, active state.md schema/chronological order, or index/archive entry mismatches the latest version, do NOT leave a mixed-version installation: require my approval for a paused-writer window + backup, then transfer incompatible active task assets losslessly (coord.py migrate-layout + additive v3 field/section/bottom-latest normalization without dropping or fabricating timestamps, attribution, or evidence paths; keep closed/archived task prose byte-for-byte intact and reconcile index/archive pointers only). If writers cannot pause or transfer is declined, abort and keep the old version untouched.
-After applying updates and any approved transfer, you MUST run coord.py check --links --format text (must pass Check: OK with zero structural/schema/link issues) and coord.py status --all --format json to verify self-consistency. Do not run workloads, cleanup, global blue-ui installs, or commit/push.
-Report applied, transferred, skipped and conflicting changes with required reload steps.
+After applying updates and any approved transfer, you MUST run coord.py check --links --format text (must pass Check: OK with zero structural/schema/link issues) and coord.py status --all --format json to verify self-consistency. Check git worktree list and note if any active linked worktrees also need local router/skill refreshes. Do not run workloads, cleanup, global blue-ui installs, or commit/push.
+Report applied, transferred, skipped and conflicting changes with required reload steps, and if blue-ui is newly available or not yet installed, include its optional setup commands (--install / --sync) without running them automatically.
 ```
 
 ## Uninstall
