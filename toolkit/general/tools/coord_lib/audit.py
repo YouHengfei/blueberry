@@ -9,7 +9,11 @@ import subprocess
 
 from .claims import parse_claims
 from .errors import (
+    ACTIVE_STATES,
+    DECISION_WARN_LIMIT,
+    HANDOFF_WARN_LIMIT,
     LEGACY_SHARED,
+    MODES,
     NUMBERED_STAGE,
     SHARED,
     TASK,
@@ -19,6 +23,7 @@ from .errors import (
 )
 from .markdown import (
     _extract_router_block,
+    _extract_section_bullets,
     _parse_task_fields,
     _section_has_table_task,
     _strip_markdown_code,
@@ -173,6 +178,19 @@ class AuditMixin:
             warnings.append("COWORKERS.md missing")
         else:
             coworkers_text = cw_raw.decode()
+            if ".coworkers/state/" in coworkers_text:
+                issues.append("COWORKERS.md still references legacy .coworkers/state/ paths; migrate to v3 layout")
+
+        legacy_state_dir = self.root / ".coworkers/state"
+        if task is None:
+            if legacy_state_dir.exists():
+                issues.append(
+                    "legacy v2 layout detected at .coworkers/state/; run approved 'coord.py migrate-layout --dry-run' and '--apply'"
+                )
+        elif (self.root / LEGACY_SHARED).exists() or (self.root / f".coworkers/state/tasks/{task}.md").exists():
+            issues.append(
+                f"{task}: legacy v2 layout detected under .coworkers/state/; run approved 'coord.py migrate-layout --dry-run' and '--apply'"
+            )
 
         archive_text = None
         idx_raw = self.read(TASKS_INDEX)
@@ -201,6 +219,7 @@ class AuditMixin:
                     if TASK.fullmatch(entry.name) and len(entry.name) <= 64 and (entry / "state.md").exists():
                         task_names.append(entry.name)
 
+        ts_prefix_re = re.compile(r"^- (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\b")
         link_issues = []
         for tid in task_names:
             rel = task_board_rel(tid)
@@ -213,6 +232,7 @@ class AuditMixin:
                 issues.append(f"{tid}: missing {rel}")
                 continue
             text = raw.decode()
+            lines = text.splitlines()
             fields = _parse_task_fields(text)
             state_low = fields.get("State", "").strip().lower()
             stage_val = fields.get("Stage", "").strip("` ")
@@ -228,10 +248,74 @@ class AuditMixin:
             else:
                 if coworkers_text is not None and not _section_has_table_task(coworkers_text, "## Active task index", tid):
                     issues.append(f"{tid}: active ({state_low or '?'}) but missing from COWORKERS.md Active task index")
+
+                headings = {line.strip() for line in lines if line.startswith("## ")}
+                for req_heading in ("## Current state", "## Decisions", "## Handoffs"):
+                    if req_heading not in headings:
+                        issues.append(f"{tid}: missing required section '{req_heading}' in {rel}")
+
+                for req_field in ("Goal", "Mode", "State", "Stage", "Workspace", "Records"):
+                    if not fields.get(req_field, "").strip():
+                        issues.append(f"{tid}: missing required v3 field '{req_field}' in {rel}")
+
+                mode_low = fields.get("Mode", "").strip().lower()
+                if mode_low and mode_low not in MODES:
+                    issues.append(f"{tid}: invalid Mode '{fields.get('Mode', '')}' in {rel} (expected cowork or solo)")
+                if state_low and state_low not in ACTIVE_STATES:
+                    issues.append(
+                        f"{tid}: invalid active State '{fields.get('State', '')}' in {rel} (expected {', '.join(ACTIVE_STATES)})"
+                    )
+                structural_lines = []
+                cur_sec = None
+                for line in lines:
+                    if line.startswith("## "):
+                        cur_sec = line.strip()
+                        continue
+                    if cur_sec in (None, "## Current state", "## Scope and acceptance"):
+                        structural_lines.append(line)
+                if any(".coworkers/state/" in line for line in structural_lines):
+                    issues.append(f"{tid}: {rel} still references legacy .coworkers/state/ paths")
+
+                for sec_heading in ("## Decisions", "## Handoffs"):
+                    prev_ts = None
+                    for bullet in _extract_section_bullets(text, sec_heading):
+                        m_ts = ts_prefix_re.match(bullet)
+                        if not m_ts:
+                            continue
+                        cur_ts = m_ts.group(1)
+                        if prev_ts is not None and prev_ts > cur_ts:
+                            issues.append(
+                                f"{tid}: {sec_heading} is not in bottom-latest chronological order ({prev_ts} before {cur_ts}); reorder chronologically without dropping entries"
+                            )
+                            break
+                        prev_ts = cur_ts
+
+                readme_path = self.root / f".coworkers/tasks/{tid}/README.md"
+                if not (readme_path.exists() and not readme_path.is_symlink() and readme_path.is_file()):
+                    warnings.append(f"{tid}: missing task overview .coworkers/tasks/{tid}/README.md")
+
                 if stage_val and stage_val.lower() != "single_stage" and NUMBERED_STAGE.fullmatch(stage_val):
                     sp = self.root / f".coworkers/tasks/{tid}/stages/{stage_val}.md"
                     if not (sp.exists() and not sp.is_symlink() and sp.is_file()):
                         warnings.append(f"{tid}: missing active stage plan .coworkers/tasks/{tid}/stages/{stage_val}.md")
+
+                handoffs = len(_extract_section_bullets(text, "## Handoffs"))
+                decisions = len(_extract_section_bullets(text, "## Decisions"))
+                if handoffs > HANDOFF_WARN_LIMIT:
+                    warnings.append(
+                        f"{tid}: {handoffs} handoffs (>{HANDOFF_WARN_LIMIT}); consider 'coord.py compact-task --task {tid}'"
+                    )
+                if decisions > DECISION_WARN_LIMIT:
+                    warnings.append(
+                        f"{tid}: {decisions} decisions (>{DECISION_WARN_LIMIT}); consider 'coord.py compact-task --task {tid}'"
+                    )
+                if stage_val and stage_val.lower() != "single_stage" and decisions == 0:
+                    warnings.append(
+                        f"{tid}: multi-stage task ({stage_val}) has 0 Decisions; consider 'coord.py decide' for durable design/scope choices"
+                    )
+                drift_warn = self._check_board_drift(tid, rel, fields.get("Workspace", ""))
+                if drift_warn:
+                    warnings.append(drift_warn)
 
             if check_links:
                 link_issues.extend(self._check_task_links(tid))
@@ -245,6 +329,72 @@ class AuditMixin:
             "issues": issues,
             "warnings": warnings,
         }
+
+    def _resolve_drift_workspace(self, raw_workspace):
+        raw = (raw_workspace or "").strip().strip("`")
+        raw = re.sub(r"\s+\([^)]*\)$", "", raw).strip()
+        if not raw or raw in ("(current workspace)", "-"):
+            return self.root
+        cand = Path(raw).expanduser()
+        if not cand.is_absolute():
+            cand = (self.root / cand).resolve()
+        else:
+            cand = cand.resolve()
+        if cand.is_dir() and (cand / ".git").exists():
+            return cand
+        return self.root
+
+    def _check_board_drift(self, tid, board_rel, raw_workspace):
+        """Advisory check: warn if tracked workspace code changed >2s after state.md mtime."""
+        try:
+            state_mtime = (self.root / board_rel).stat().st_mtime
+        except OSError:
+            return None
+        ws = self._resolve_drift_workspace(raw_workspace)
+        try:
+            inside = subprocess.run(
+                ["git", "-C", str(ws), "rev-parse", "--is-inside-work-tree"],
+                capture_output=True, text=True, timeout=3,
+            )
+            if inside.returncode != 0 or inside.stdout.strip() != "true":
+                return None
+
+            drifted = False
+            st = subprocess.run(
+                ["git", "-C", str(ws), "status", "--porcelain"],
+                capture_output=True, text=True, timeout=3,
+            )
+            if st.returncode == 0 and st.stdout:
+                for line in st.stdout.splitlines():
+                    if len(line) < 4:
+                        continue
+                    rel = line[3:].strip().strip('"')
+                    if " -> " in rel:
+                        rel = rel.split(" -> ", 1)[1].strip().strip('"')
+                    if not rel or rel == "COWORKERS.md" or rel.startswith(".coworkers/"):
+                        continue
+                    fpath = ws / rel
+                    try:
+                        if fpath.exists() and fpath.stat().st_mtime > state_mtime + 2.0:
+                            drifted = True
+                            break
+                    except OSError:
+                        continue
+
+            if not drifted:
+                lg = subprocess.run(
+                    ["git", "-C", str(ws), "log", "-1", "--format=%ct"],
+                    capture_output=True, text=True, timeout=3,
+                )
+                if lg.returncode == 0 and lg.stdout.strip().isdigit():
+                    if float(lg.stdout.strip()) > state_mtime + 2.0:
+                        drifted = True
+
+            if drifted:
+                return f"{tid}: workspace code changed after state.md was updated (board drift); consider 'coord.py handoff'"
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return None
 
     def _check_task_links(self, task):
         problems = []

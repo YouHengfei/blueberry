@@ -109,7 +109,8 @@ class TasksMixin:
                                 "archived_only": True,
                             })
                     continue
-                fields = _parse_task_fields(raw.decode())
+                text = raw.decode()
+                fields = _parse_task_fields(text)
                 state_val = fields.get("State", "")
                 state_low = state_val.strip().lower()
                 is_closed = state_low in TERMINAL_STATES
@@ -131,6 +132,8 @@ class TasksMixin:
                     "planner": fields.get("Planner", ""),
                     "executors": fields.get("Executors", ""),
                     "blocked": fields.get("Blocked by / Unblock", ""),
+                    "handoff_count": len(_extract_section_bullets(text, "## Handoffs")),
+                    "decision_count": len(_extract_section_bullets(text, "## Decisions")),
                 }
                 if attention:
                     reasons = []
@@ -260,6 +263,8 @@ class TasksMixin:
             "reviewer": fields.get("Reviewer", ""),
             "next": next_val,
             "blocked": fields.get("Blocked by / Unblock", ""),
+            "handoff_count": len(_extract_section_bullets(text, "## Handoffs")),
+            "decision_count": len(_extract_section_bullets(text, "## Decisions")),
             "shared_status": shared_status,
             "claims": task_claims,
             "other_claims_count": other_claims_count,

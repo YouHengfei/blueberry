@@ -1,18 +1,17 @@
 # Task-local workflow
 
-Read on demand for create/close, stage changes, claims, compaction or publishing. Paths
+Read on demand for create/close, stage changes, claims, compaction, publish. Paths
 are workspace-relative unless `COWORKERS.md` names another canonical root.
 
 ## 1. Tasks and selective loading
 
-- **Select:** Explicit task wins; else keep this session's task. If unclear, offer
-  matching tasks, a `snake_case` ID (≤64 chars), or discussion-only; never infer from
-  recency or global files.
+- **Select:** Explicit task wins; else keep session's task. If unclear, offer matching
+  tasks, `snake_case` ID (≤64 chars), or discussion-only; never infer by recency.
 - **Load selectively:** Read `tasks/<id>/state.md` and active `stages/NN_*.md` on entry;
   read `runs/`, prior stages, `README.md`, `history.md` or `shared/` on demand—never
   bulk-scan tasks, stages or `runs/`.
 - **Create / fork:** After approval, run `init-task` or `fork-task` / `/fork-task`
-  (origin untouched). Bind task + role + session; reconfirm and re-read `WORKFLOW.md`
+  (origin untouched). Bind task, role, session; reconfirm and re-read `WORKFLOW.md`
   after `/compact` or layout updates.
 
 ## 2. Roles, plans and acceptance
@@ -23,33 +22,34 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
   owner; harness-agnostic roles.
 - **Planner:** Assume Executor may be a weaker/faster model with narrower comprehension
   and coding ability: Planner owns scope, design, core/complex implementation, and clear
-  plans (revision, prerequisites, steps, scope, checks, evidence, stop/cleanup) with no
+  plans (revision, prerequisites, steps, scope, checks, evidence, stop/cleanup) without
   hidden context. Small/solo tasks skip stage files.
 - **Acceptance gate:** Before marking a coding task `ready`, Planner supplies an
   existing test command or new tests for critical behavior and negative cases
   (prerequisites + expected results) and confirms they fail for the intended reason on
-  broken baseline where practical (else notes the limit). Exploration uses a
+  broken baseline where practical (else notes limit). Exploration uses a
   bounded experiment and required evidence.
-- **Executor / Review:** Executor owns delegated slices, test/benchmark runs, regressions
-  and its jobs/`runs/`; must not weaken acceptance checks without Planner approval.
-  Stop/replan on invalidating findings. Planner treats Executor conclusions
-  with reservation and independently verifies actual code diffs, test assertions, and raw
-  outputs—Passing tests alone do not establish acceptance. Reviewer is optional (ideal
-  for core code).
+- **Executor / Review:** Executor owns delegated slices, test/benchmark runs, regressions,
+  jobs/`runs/`; must not weaken acceptance checks without Planner approval. Stop/replan
+  on invalidating findings. Planner treats Executor conclusions with reservation and
+  independently verifies actual code diffs, test assertions, raw outputs—
+  Passing tests alone do not establish acceptance. Reviewer is optional (ideal for core code).
 
 ## 3. Writing, deliverables and records
 
-- **Layout:** `COWORKERS.md` (index), `.coworkers/shared/{README.md,scripts/,baselines/}`,
-  `.coworkers/tasks/README.md` (guide + archive),
+- **Layout:** `COWORKERS.md`, `.coworkers/shared/{README.md,scripts/,baselines/}`,
+  `.coworkers/tasks/README.md`,
   `.coworkers/tasks/<id>/{README.md,state.md,history.md,stages/NN_*.md,runs/<run_id>/}`,
   `.coworkers/.locks/`; ignored via `/.coworkers/`. Never rename IDs or copy plans into `state.md`.
 - **Path parity:** Multi-stage tasks (past `single_stage`) write `stages/NN_*.md` and
-  reconcile `tasks/<id>/README.md` at every stage boundary—even when Planner executes
+  reconcile `tasks/<id>/README.md` at stage boundaries—even when Planner executes
   directly. Never keep plans/reviews only in `runs/`; mirror cited paths verbatim in
   `stages/NN_*.md` and `README.md`.
-- **History:** Bottom is latest (`YYYY-MM-DD HH:MM`). Append decisions/handoffs/registries;
-  update snapshots in place. Never re-sort, invent times or rewrite verdicts. Reconcile at
-  boundaries; skip no-op handoffs.
+- **History & boundaries:** Bottom is latest (`YYYY-MM-DD HH:MM`); never re-sort or invent
+  times. Run `coord.py decide` on approved architecture/scope/UX decisions (survives
+  `compact-task`). Run `coord.py handoff` before replying after verified edits, stage
+  changes or commits—incl. uncommitted `solo` checkpoints and plan final steps. Skip only
+  pure Q&A or read-only exploration.
 
 ## 4. Parallel work and claims
 
@@ -64,11 +64,10 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
 ## 5. Git, closure and gates
 
 - **Local-first Git:** Checkpoint locally; commit before runs or save patch + env. Never
-  commit secrets or `.coworkers/`. Before push: freeze writers, keep backup refs, review
+  commit secrets or `.coworkers/`. Before push: freeze writers, backup refs, review
   commits, validate, ask user.
 - **Closure & cleanup:** Reconcile `tasks/<id>/README.md`, release claims/jobs, run
   `close-task` (archives in `tasks/README.md`). Cleanup is explicit (`/task-cleaner`;
-  project-wide needs approval); `compact-task` archives >15 handoffs / >20 decisions (keep
-  constraints); registries aren't FIFO.
+  project-wide needs approval); `compact-task` archives >15 handoffs / >20 decisions.
 - **Human gates:** Ask on ambiguity, scope/acceptance/ownership conflicts, cleanup,
   acceptance, push. Rule edits: proposal → approval → merge → check.

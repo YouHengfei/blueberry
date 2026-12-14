@@ -1270,6 +1270,133 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(scoped_data["schema_version"], coord.STATUS_SCHEMA_VERSION)
         self.assertEqual(scoped_data["workspace"], "../wt-alpha")
         self.assertEqual(scoped_data["board_revision"], expected_rev)
+        self.assertEqual(scoped_data["handoff_count"], 0)
+        self.assertEqual(scoped_data["decision_count"], 0)
+
+    def test_check_board_hygiene_and_git_drift_warnings(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        # Initialize a minimal Git repo in self.root so board-drift check exercises git status/log.
+        git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for args in (
+            ("init", "-q", "--template="),
+            ("add", "-f", ".gitignore"),
+        ):
+            if args[0] == "add":
+                (self.root / ".gitignore").write_text("/.coworkers/\n/COWORKERS.md\n")
+                (self.root / "app.py").write_text("print('v1')\n")
+                subprocess.run(["git", "add", ".gitignore", "app.py"], cwd=self.root, env=git_env, check=True, capture_output=True)
+            else:
+                subprocess.run(["git", *args], cwd=self.root, env=git_env, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "-c", "commit.gpgSign=false", "-c", f"core.hooksPath={os.devnull}", "commit", "-qm", "init"],
+            cwd=self.root, env=git_env, check=True, capture_output=True,
+        )
+
+        self.store.init_task("drift_task", "Hygiene & drift test", "solo/s1", mode="solo")
+        (self.root / ".coworkers/tasks/drift_task/stages/01_stage.md").write_text("# Stage 01\n")
+        for i in range(16):
+            self.store.record_entry(
+                "drift_task", "handoff", "solo/s1", f"step {i}",
+                stage="01_stage" if i == 0 else None,
+            )
+
+        # Verify status JSON counts
+        st_data = json.loads(self.cli("status", "--task", "drift_task").stdout)
+        self.assertGreater(st_data["handoff_count"], 15)
+        self.assertEqual(st_data["decision_count"], 0)
+
+        # Backdate state.md by 60s and edit app.py so mtime > state_mtime + 2s (zero sleep)
+        board_path = self.root / ".coworkers/tasks/drift_task/state.md"
+        old_ts = board_path.stat().st_mtime - 60
+        os.utime(board_path, (old_ts, old_ts))
+        (self.root / "app.py").write_text("print('v2')\n")
+
+        chk = self.cli("check", "--task", "drift_task")
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+        chk_data = json.loads(chk.stdout)
+        self.assertTrue(chk_data["ok"])
+        warns = chk_data["warnings"]
+        self.assertTrue(any("compact-task" in w for w in warns), warns)
+        self.assertTrue(any("0 Decisions" in w for w in warns), warns)
+        self.assertTrue(any("board drift" in w for w in warns), warns)
+
+    def test_check_detects_legacy_layout_and_v3_schema_mismatches(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        # Create an active task via init-task, then simulate an unmigrated older-version board:
+        # missing Mode/Stage/Workspace/Records, missing ## Decisions, newest-first Handoffs,
+        # legacy .coworkers/state/ reference, plus leftover .coworkers/state/ directory.
+        self.store.init_task("old_active", "Legacy active task", "planner/p1")
+        old_board = (
+            "# Task: old_active\n\n"
+            "## Current state\n\n"
+            "- Goal: Legacy active task\n"
+            "- State: running\n"
+            "- Planner: planner/p1\n"
+            "- Next: executor/e1 — keep going\n\n"
+            "## Scope and acceptance\n\n"
+            "- Dependencies: see `.coworkers/state/shared.md`\n\n"
+            "## Handoffs\n\n"
+            "- 2026-12-14 10:00 planner/p1 — newer entry at top\n"
+            "- 2026-12-12 09:00 planner/p1 — older entry below\n"
+        )
+        (self.root / ".coworkers/tasks/old_active/state.md").write_text(old_board, encoding="utf-8")
+        (self.root / ".coworkers/state").mkdir(parents=True, exist_ok=True)
+        (self.root / ".coworkers/state/shared.md").write_text(self.shared, encoding="utf-8")
+
+        bad = self.cli("check", "--task", "old_active", "--links")
+        self.assertEqual(bad.returncode, 2)
+        issues = json.loads(bad.stdout)["issues"]
+        self.assertTrue(any("legacy v2 layout" in i for i in issues), issues)
+        self.assertTrue(any("missing required section '## Decisions'" in i for i in issues), issues)
+        for field in ("Mode", "Stage", "Workspace", "Records"):
+            self.assertTrue(any(f"missing required v3 field '{field}'" in i for i in issues), issues)
+        self.assertTrue(any("bottom-latest chronological order" in i for i in issues), issues)
+        self.assertTrue(any(".coworkers/state/" in i for i in issues), issues)
+
+        # Closed historical task missing newer optional v3 fields (e.g., Mode) stays valid
+        # as long as index/archive pointers match (never forces rewriting closed prose).
+        self.store.init_task("old_closed", "Historical closed task", "planner/old")
+        self.store.close_task("old_closed", "planner/old", "Done")
+        closed_path = self.root / ".coworkers/tasks/old_closed/state.md"
+        closed_txt = "\n".join(
+            line for line in closed_path.read_text(encoding="utf-8").splitlines()
+            if not line.startswith("- Mode:")
+        ) + "\n"
+        closed_path.write_text(closed_txt, encoding="utf-8")
+
+        # Remove legacy .coworkers/state/ residue and normalize old_active losslessly.
+        import shutil
+        shutil.rmtree(self.root / ".coworkers/state")
+        norm_board = (
+            "# Task: old_active\n\n"
+            "## Current state\n\n"
+            "- Goal: Legacy active task\n"
+            "- Mode: cowork\n"
+            "- State: running\n"
+            "- Stage: single_stage\n"
+            "- Planner: planner/p1\n"
+            "- Next: executor/e1 — keep going\n"
+            "- Workspace: (current workspace)\n"
+            "- Records: .coworkers/tasks/old_active/README.md\n\n"
+            "## Scope and acceptance\n\n"
+            "- Dependencies: see `.coworkers/shared/README.md`\n\n"
+            "## Decisions\n\n"
+            "## Handoffs\n\n"
+            "- 2026-12-12 09:00 planner/p1 — older entry below\n"
+            "- 2026-12-14 10:00 planner/p1 — migrated away from .coworkers/state/ prose mention\n"
+        )
+        (self.root / ".coworkers/tasks/old_active/state.md").write_text(norm_board, encoding="utf-8")
+
+        for tid in ("old_active", "old_closed"):
+            ok = self.cli("check", "--task", tid, "--links")
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertTrue(json.loads(ok.stdout)["ok"])
 
 
 if __name__ == "__main__":
