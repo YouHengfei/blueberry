@@ -17,7 +17,13 @@ function M.configure(opts)
 end
 
 function M.is_readonly()
-  return vim.env.BLUE_READONLY == "1"
+  if vim.env.BLUE_READONLY == "1" then
+    return true
+  elseif vim.env.BLUE_READONLY == "0" then
+    return false
+  end
+  local ok, bcfg = pcall(require, "blue.config")
+  return ok and bcfg.get().launch.readonly == true or false
 end
 
 function M.coord_script(root)

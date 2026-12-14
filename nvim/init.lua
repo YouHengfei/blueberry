@@ -10,12 +10,15 @@ local repo_dir = vim.fn.fnamemodify(repo_nvim_dir, ":h")
 
 vim.opt.rtp:prepend(repo_nvim_dir)
 
+local bcfg = require("blue.config")
+local cfg = bcfg.load()
+
 -- Core ergonomic options
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 vim.opt.mouse = "a"
 vim.opt.updatetime = 300
-vim.opt.timeoutlen = 400
+vim.opt.timeoutlen = 250
 vim.opt.splitright = true
 vim.opt.splitbelow = true
 vim.opt.number = true
@@ -26,9 +29,11 @@ vim.opt.autoread = true
 vim.opt.fillchars = {
   eob = " ",
   vert = "│",
-  diff = (vim.env.BLUE_ASCII == "1") and " " or "╱",
+  diff = (cfg.ui.icons == "ascii") and " " or "╱",
 }
+vim.opt.diffopt:append("context:" .. tostring(cfg.diff.context_lines or 4))
 vim.opt.scrolloff = 3
+vim.opt.scrollopt = { "ver", "hor", "jump" }
 vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
 vim.opt.showtabline = 2
@@ -36,7 +41,19 @@ vim.opt.laststatus = 3
 vim.opt.swapfile = false
 
 local colorterm = (vim.env.COLORTERM or ""):lower()
-if colorterm == "truecolor" or colorterm == "24bit" then
+local term_name = (vim.env.TERM or ""):lower()
+local in_tmux = (vim.env.TMUX ~= nil and vim.env.TMUX ~= "")
+if vim.env.BLUE_NO_TRUECOLOR ~= "1" and (
+  colorterm == "truecolor"
+  or colorterm == "24bit"
+  or term_name:match("kitty")
+  or term_name:match("ghostty")
+  or term_name:match("wezterm")
+  or term_name:match("alacritty")
+  or term_name:match("tmux%-256color")
+  or term_name:match("xterm%-256color")
+  or (in_tmux and term_name:match("256color"))
+) then
   vim.opt.termguicolors = true
 end
 
@@ -79,7 +96,8 @@ local function apply_dark_palette()
     FloatBorder = { fg = "#565f89", bg = "#1a1b26", ctermfg = 242, ctermbg = 235 },
     FloatTitle = { fg = "#7aa2f7", bg = "#1a1b26", ctermfg = 111, ctermbg = 235, bold = true },
     FloatFooter = { fg = "#8b949e", bg = "#1a1b26", ctermfg = 246, ctermbg = 235 },
-    WinSeparator = { fg = "#3b4261", bg = "NONE", ctermfg = 238, ctermbg = "NONE" },
+    WinSeparator = { fg = "#444c6b", bg = "NONE", ctermfg = 240, ctermbg = "NONE" },
+    DiffviewWinSeparator = { fg = "#444c6b", bg = "NONE", ctermfg = 240, ctermbg = "NONE" },
     Pmenu = { fg = "#c0caf5", bg = "#1f2335", ctermfg = 252, ctermbg = 236, cterm = {} },
     PmenuSel = { fg = "#ffffff", bg = "#33467c", ctermfg = 255, ctermbg = 24, bold = true, cterm = { bold = true } },
     RenderMarkdownH1Bg = { fg = "#79c0ff", bg = "#1e2436", ctermfg = 75, ctermbg = 236, bold = true, cterm = { bold = true } },
@@ -93,11 +111,17 @@ local function apply_dark_palette()
     RenderMarkdownTableHead = { fg = "#89b4fa", ctermfg = 111, bold = true, cterm = { bold = true } },
     RenderMarkdownTableRow = { fg = "#a9b1d6", ctermfg = 250 },
     RenderMarkdownTableFill = { bg = "NONE", ctermbg = "NONE" },
-    DiffAdd = { bg = "#1a2f23", ctermbg = 22, cterm = {} },
-    DiffChange = { bg = "#1c2838", ctermbg = 236, cterm = {} },
-    DiffDelete = { bg = "#331c20", ctermbg = 52, cterm = {} },
-    DiffText = { bg = "#2b4263", ctermbg = 24, bold = true, cterm = { bold = true } },
-    DiffviewDiffDeleteDim = { fg = "#2a2f3a", bg = "NONE", ctermfg = 238, ctermbg = "NONE", cterm = {} },
+    DiffAdd = { bg = "#1c3829", ctermbg = 22, cterm = {} },
+    DiffChange = { bg = "#1b2b44", ctermbg = 17, cterm = {} },
+    DiffDelete = { bg = "#3e1f26", ctermbg = 52, cterm = {} },
+    DiffText = { bg = "#2f5282", ctermbg = 25, bold = true, cterm = { bold = true } },
+    DiffviewDiffAdd = { bg = "#1c3829", ctermbg = 22, cterm = {} },
+    DiffviewDiffAddAsDelete = { bg = "#3e1f26", ctermbg = 52, cterm = {} },
+    DiffviewDiffDelete = { bg = "#3e1f26", ctermbg = 52, cterm = {} },
+    DiffviewDiffChange = { bg = "#1b2b44", ctermbg = 17, cterm = {} },
+    DiffviewDiffText = { bg = "#2f5282", ctermbg = 25, bold = true, cterm = { bold = true } },
+    DiffviewDiffDeleteDim = { fg = "#3b4261", bg = "#151822", ctermfg = 240, ctermbg = 234, cterm = {} },
+    Folded = { fg = "#9aa5ce", bg = "#1f2436", ctermfg = 246, ctermbg = 236, italic = true, cterm = {} },
     diffAdded = { fg = "#9ece6a", bg = "#1e3328", ctermfg = 114, ctermbg = 22, cterm = {} },
     diffRemoved = { fg = "#f7768e", bg = "#381f28", ctermfg = 210, ctermbg = 52, cterm = {} },
     diffChanged = { fg = "#7dcfff", bg = "#1f2a40", ctermfg = 117, ctermbg = 236, cterm = {} },
@@ -123,7 +147,7 @@ vim.api.nvim_create_autocmd({ "ColorScheme", "UIEnter" }, {
 })
 vim.api.nvim_create_autocmd("FileType", {
   group = theme_group,
-  pattern = { "markdown", "diff", "DiffviewFiles" },
+  pattern = { "markdown", "diff", "DiffviewFiles", "DiffviewFileHistory" },
   callback = function()
     vim.schedule(apply_dark_palette)
   end,
@@ -232,14 +256,49 @@ local function apply_diff_window_opts(win, buf)
     end
   end
 
-  if ft == "markdown" or ft == "text" then
-    vim.wo[win].wrap = true
-    vim.wo[win].linebreak = true
-  else
-    vim.wo[win].wrap = false
-  end
+  -- Uniform wrap=false on all side-by-side diff panes so left & right maintain 1:1 display-line sync
+  -- (users can still toggle synced wrap manually with <Space>w).
+  vim.wo[win].wrap = false
   vim.wo[win].breakindent = false
-  vim.wo[win].foldenable = false
+
+  local diff_win_count = 0
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
+      diff_win_count = diff_win_count + 1
+    end
+  end
+
+  if vim.wo[win].diff and not is_empty_diff_buf and diff_win_count >= 2 then
+    local want_fold = vim.t.blue_diff_fold
+    if want_fold == nil then
+      want_fold = (bcfg.get().diff.fold_unchanged ~= false)
+    end
+    vim.wo[win].scrollbind = true
+    vim.wo[win].cursorbind = true
+    if want_fold then
+      vim.wo[win].foldmethod = "diff"
+      vim.wo[win].foldenable = true
+      vim.wo[win].foldlevel = 0
+    else
+      vim.wo[win].foldenable = false
+    end
+  elseif vim.wo[win].diff and not is_empty_diff_buf then
+    local want_fold = vim.t.blue_diff_fold
+    if want_fold == nil then
+      want_fold = (bcfg.get().diff.fold_unchanged ~= false)
+    end
+    if want_fold then
+      vim.wo[win].foldmethod = "diff"
+      vim.wo[win].foldenable = true
+      vim.wo[win].foldlevel = 0
+    else
+      vim.wo[win].foldenable = false
+    end
+  else
+    vim.wo[win].foldenable = false
+    vim.wo[win].scrollbind = false
+    vim.wo[win].cursorbind = false
+  end
   vim.wo[win].conceallevel = 0
   vim.wo[win].number = not is_empty_diff_buf
   vim.wo[win].relativenumber = false
@@ -383,7 +442,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
       if vim.fs.normalize(vim.fn.fnamemodify(name, ":p")):match("/%.coworkers/tasks/[^/]+/runs/.+") then
         enable_soft_wrap(buf, vim.api.nvim_get_current_win())
       end
-    elseif vim.env.BLUE_READONLY == "1" and vim.bo[buf].buftype == "" then
+    elseif (bcfg.get().launch.readonly == true or vim.env.BLUE_READONLY == "1") and vim.bo[buf].buftype == "" then
       vim.bo[buf].swapfile = false
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
@@ -418,6 +477,24 @@ local function bind_diffview_keys(buf, is_panel)
     vim.keymap.set("n", "<Esc>", focus_files, map_opts)
     vim.keymap.set("n", "<Tab>", focus_files, map_opts)
   end
+  vim.keymap.set("n", "1", function()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.switch_mode) == "function" then
+      sb.switch_mode("board")
+    end
+  end, map_opts)
+  vim.keymap.set("n", "2", function()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.switch_mode) == "function" then
+      sb.switch_mode("files")
+    end
+  end, map_opts)
+  vim.keymap.set("n", "3", function()
+    local ok, sb = pcall(require, "blue.sidebar")
+    if ok and type(sb.switch_mode) == "function" then
+      sb.switch_mode("diff")
+    end
+  end, map_opts)
   vim.keymap.set("n", "g", function()
     local ok, sb = pcall(require, "blue.sidebar")
     if ok and type(sb.pick_diff_scope) == "function" then
@@ -452,6 +529,37 @@ vim.api.nvim_create_autocmd("BufEnter", {
   end,
 })
 
+local syncing_scroll = false
+vim.api.nvim_create_autocmd("WinScrolled", {
+  group = diffview_group,
+  callback = function(ev)
+    if syncing_scroll then
+      return
+    end
+    local swin = tonumber(ev.match)
+    if not swin or not vim.api.nvim_win_is_valid(swin) or not vim.wo[swin].diff then
+      return
+    end
+    local diff_wins = {}
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
+        table.insert(diff_wins, w)
+      end
+    end
+    if #diff_wins < 2 then
+      return
+    end
+    -- When mouse wheel scrolls an unfocused diff pane, Neovim does not auto-syncbind peers.
+    if swin ~= vim.api.nvim_get_current_win() then
+      syncing_scroll = true
+      pcall(vim.api.nvim_win_call, swin, function()
+        pcall(vim.cmd, "syncbind")
+      end)
+      syncing_scroll = false
+    end
+  end,
+})
+
 local ft_ux_group = vim.api.nvim_create_augroup("BlueFiletypeUX", { clear = true })
 vim.api.nvim_create_autocmd("FileType", {
   group = ft_ux_group,
@@ -472,6 +580,12 @@ vim.api.nvim_create_autocmd("FileType", {
         if ft == "markdown" and vim.api.nvim_win_is_valid(win) then
           vim.wo[win].conceallevel = 2
           vim.wo[win].concealcursor = "nc"
+          vim.api.nvim_buf_call(ev.buf, function()
+            local ok_rm, rm_api = pcall(require, "render-markdown.api")
+            if ok_rm and type(rm_api.buf_enable) == "function" then
+              pcall(rm_api.buf_enable)
+            end
+          end)
         end
         apply_view_margins(ev.buf, win)
       end
@@ -496,12 +610,12 @@ vim.api.nvim_create_autocmd({ "BufWinEnter", "BufReadPost", "TextChanged" }, {
   end,
 })
 
-if vim.env.BLUE_READONLY == "1" then
+if bcfg.get().launch.readonly == true or vim.env.BLUE_READONLY == "1" then
   vim.opt.readonly = true
 end
 
 -- Offline-safe optional plugin layer (Stage 2B adds nvim/lua/plugins.lua + lazy-lock.json)
-if vim.env.BLUE_NO_PLUGINS ~= "1" then
+if bcfg.get().launch.no_plugins ~= true and vim.env.BLUE_NO_PLUGINS ~= "1" then
   local ok_plugins, plugins = pcall(require, "plugins")
   if ok_plugins and type(plugins) == "table" and type(plugins.setup) == "function" then
     pcall(plugins.setup, repo_nvim_dir)

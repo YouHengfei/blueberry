@@ -47,10 +47,19 @@ function M.compute_signature(root)
     end
     table.sort(names)
     for _, name in ipairs(names) do
-      local board = tasks_dir .. "/" .. name .. "/state.md"
+      local tdir = tasks_dir .. "/" .. name
+      local dtok = stat_token(tdir)
+      if dtok ~= "-" then
+        table.insert(parts, name .. "/d:" .. dtok)
+      end
+      local board = tdir .. "/state.md"
       local tok = stat_token(board)
       if tok ~= "-" then
         table.insert(parts, name .. ":" .. tok)
+      end
+      local stok = stat_token(tdir .. "/stages")
+      if stok ~= "-" then
+        table.insert(parts, name .. "/st:" .. stok)
       end
     end
   end

@@ -1,6 +1,7 @@
 -- Top bar (tabline), right-pane context strip (winbar), bottom statusline,
 -- and unified <C-p> Command Palette for Blueberry Cockpit v2 (blue-ui).
 
+local bcfg = require("blue.config")
 local coord = require("blue.coord")
 
 local M = {}
@@ -51,7 +52,10 @@ function M.get_mode()
 end
 
 function M.set_mode(mode)
-  if mode == "board" or mode == "files" or mode == "changes" then
+  if mode == "changes" then
+    mode = "diff"
+  end
+  if mode == "board" or mode == "files" or mode == "diff" then
     state.active_mode = mode
     pcall(vim.cmd, "redrawtabline")
   end
@@ -151,9 +155,10 @@ function M.tabline()
   local sb = get_sidebar()
   local sel = sb and sb.get_selected_task() or nil
   local sel_id = sel and sel.task or nil
-  local use_ascii = (vim.env.BLUE_ASCII == "1")
-  local dot_on = use_ascii and "*" or "●"
-  local dot_off = use_ascii and "o" or "○"
+  local ic = bcfg.icons()
+  local use_ascii = (bcfg.get().ui.icons == "ascii")
+  local dot_on = ic.dot
+  local dot_off = ic.idle
   local close_sym = use_ascii and "x" or "×"
 
   local parts = { "%#TabLineFill#" }
@@ -185,18 +190,22 @@ function M.tabline()
 
   -- Right-aligned workspace mode pills
   table.insert(parts, "%=")
-  local function pill(mode_key, label, fn_name)
+  local function pill(mode_key, icon_ch, label, fn_name)
     local hl = (state.active_mode == mode_key) and "%#BluePillActive#" or "%#BluePillInactive#"
-    return string.format("%s%%@v:lua.%s@ [%s] %%X%%#TabLineFill# ", hl, fn_name, label)
+    return string.format("%s%%@v:lua.%s@ %s %s %%X%%#TabLineFill# ", hl, fn_name, icon_ch, label)
   end
-  table.insert(parts, pill("board", "Board", "BlueModeBoard"))
-  table.insert(parts, pill("files", "Files", "BlueModeFiles"))
-  table.insert(parts, pill("changes", "Changes", "BlueModeChanges"))
+  table.insert(parts, pill("board", ic.board, "Board", "BlueModeBoard"))
+  table.insert(parts, pill("files", ic.files, "Files", "BlueModeFiles"))
+  table.insert(parts, pill("diff", ic.changes, "Diff", "BlueModeDiff"))
 
   return table.concat(parts, "")
 end
 
 function M.winbar()
+  local ok_dv, dv_lib = pcall(require, "diffview.lib")
+  if ok_dv and dv_lib.get_current_view() ~= nil then
+    return ""
+  end
   local sb = get_sidebar()
   local st = sb and sb.get_state() or {}
   local t = sb and sb.get_selected_task() or nil
@@ -219,7 +228,7 @@ function M.winbar()
     state_hl = "%#BlueReady#"
   end
 
-  local sep = (vim.env.BLUE_ASCII == "1") and "|" or "│"
+  local sep = (bcfg.get().ui.icons == "ascii") and "|" or "│"
   local left = string.format(
     "%%#WinBar# Task: %s  %s  %s  %s  %s  %s  %s[%s]%%#WinBar# ",
     escape_stl(task_name),
@@ -232,6 +241,11 @@ function M.winbar()
     escape_stl(state_str)
   )
 
+  local compact_pill = ""
+  if t and tonumber(t.handoff_count or 0) > 15 then
+    compact_pill = "%#BlueReview# [COMPACT?] %#WinBar#"
+  end
+
   local buf = vim.api.nvim_get_current_buf()
   local badge
   if vim.b[buf].blue_protected or coord.is_readonly() or vim.bo[buf].buftype ~= "" then
@@ -242,12 +256,19 @@ function M.winbar()
     badge = "%#BlueViewBadge# [VIEW] %#WinBar#"
   end
 
-  return left .. "%=" .. badge
+  return left .. "%=" .. compact_pill .. badge
 end
 
 function M.statusline()
   local sb = get_sidebar()
   local st = sb and sb.get_state() or {}
+  if state.active_mode == "diff" then
+    local sc = escape_stl(st.diff_scope or "working")
+    return string.format(
+      "%%#BluePillActive# [DIFF: %s] %%#StatusLine# blue-ui | g: scope · H: history · z: fold · v: layout · q: back %%=%%l:%%c/%%L ",
+      sc
+    )
+  end
   local buf = vim.api.nvim_get_current_buf()
   local mode_pill
   if coord.is_readonly() then
@@ -258,12 +279,17 @@ function M.statusline()
     mode_pill = "%#BlueViewBadge# [VIEW] %#StatusLine#"
   end
   local wrap_tag = vim.wo.wrap and " [WRAP]" or ""
+  local km = bcfg.get().keymaps or {}
+  local qk = km.quit or "q"
+  local ek = km.edit or "e"
   return string.format(
-    "%s blue-ui%s | host: %s | CAS: %s | Ctrl+P: run | Tab: switch | Esc: rail | e: edit | q: quit %%=%%l:%%c/%%L ",
+    "%s blue-ui%s | %s | CAS: %s | j/k · Enter · 1/2/3 · %s: edit · ?: help · %s: quit %%=%%l:%%c/%%L ",
     mode_pill,
     wrap_tag,
     escape_stl(host_label()),
-    escape_stl(st.cas_status or "OK")
+    escape_stl(st.cas_status or "OK"),
+    escape_stl(ek),
+    escape_stl(qk)
   )
 end
 
@@ -293,17 +319,25 @@ function M.build_palette_items()
 
   local actions = {
     {
-      text = "Action: Find Files in Workspace (<Space>ff)",
+      text = "Action: Browse Project File Tree (2)",
       run = function()
         if sb then
-          sb.switch_mode("files")
+          sb.switch_mode("files", false)
+        end
+      end,
+    },
+    {
+      text = "Action: Find Files in Workspace (f / <Space>ff)",
+      run = function()
+        if sb then
+          sb.switch_mode("files", true)
         elseif blue then
           blue.pick_files()
         end
       end,
     },
     {
-      text = "Action: Live Grep in Workspace (<Space>fg)",
+      text = "Action: Live Grep in Workspace (F / <Space>fg)",
       run = function()
         M.set_mode("files")
         if blue then
@@ -312,7 +346,7 @@ function M.build_palette_items()
       end,
     },
     {
-      text = "Action: Toggle Git Changes / Diff (<Space>d)",
+      text = "Action: Toggle Git Diff (3 / <Space>d)",
       run = function()
         if sb then
           sb.toggle_changes_mode()
@@ -504,12 +538,14 @@ function M.setup()
     end
   end
 
-  _G.BlueModeChanges = function()
+  _G.BlueModeDiff = function()
     local sb = get_sidebar()
     if sb then
       sb.toggle_changes_mode()
     end
   end
+
+  _G.BlueModeChanges = _G.BlueModeDiff
 
   vim.opt.showtabline = 2
   vim.o.tabline = "%!v:lua.require('blue.chrome').tabline()"

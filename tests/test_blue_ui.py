@@ -50,6 +50,7 @@ class BlueUILauncherTests(unittest.TestCase):
             "nvim/init.lua",
             "nvim/lua/plugins.lua",
             "nvim/lazy-lock.json",
+            "nvim/lua/blue/config.lua",
             "nvim/lua/blue/init.lua",
             "nvim/lua/blue/chrome.lua",
             "nvim/lua/blue/coord.lua",
@@ -67,7 +68,7 @@ class BlueUILauncherTests(unittest.TestCase):
     def test_help_flag_and_missing_nvim_error(self):
         help_res = subprocess.run([str(LAUNCHER), "--help"], capture_output=True, text=True, timeout=5)
         self.assertEqual(help_res.returncode, 0, help_res.stderr)
-        for flag in ("--root", "--task", "--popup", "--readonly", "--sync", "--no-plugins", "--ascii"):
+        for flag in ("--root", "--task", "--popup", "--no-popup", "--readonly", "--sync", "--no-plugins", "--ascii", "--install", "--uninstall", "--init-config"):
             self.assertIn(flag, help_res.stdout)
 
         # Simulate PATH without nvim (keeping bash/readlink/dirname/head available via /usr/bin:/bin)
@@ -87,12 +88,38 @@ class BlueUILauncherTests(unittest.TestCase):
             env["XDG_DATA_HOME"] = tmp
             env["XDG_STATE_HOME"] = tmp
             env["XDG_CACHE_HOME"] = tmp
+            env["BLUE_CONFIG_FILE"] = str(Path(tmp) / "missing-config.toml")
             res = subprocess.run(
                 [str(LAUNCHER), "--popup", "--no-plugins", "--", "--headless", "+qa"],
                 env=env, capture_output=True, text=True, timeout=15,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("falling back to direct launch", res.stderr)
+
+    def test_install_uninstall_and_init_config(self):
+        with tempfile.TemporaryDirectory(prefix="blue-install-test-") as tmp:
+            prefix = Path(tmp) / "bin"
+            cfg_file = Path(tmp) / "config.toml"
+            env = dict(os.environ)
+            env["BLUE_CONFIG_FILE"] = str(cfg_file)
+
+            inst = subprocess.run([str(LAUNCHER), "--install", "--prefix", str(prefix)], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(inst.returncode, 0, inst.stderr)
+            link = prefix / "blue-ui"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), LAUNCHER.resolve())
+
+            uninst = subprocess.run([str(LAUNCHER), "--uninstall", "--prefix", str(prefix)], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(uninst.returncode, 0, uninst.stderr)
+            self.assertFalse(link.exists())
+
+            init_cfg = subprocess.run([str(LAUNCHER), "--init-config"], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(init_cfg.returncode, 0, init_cfg.stderr)
+            self.assertTrue(cfg_file.is_file())
+            txt = cfg_file.read_text(encoding="utf-8")
+            self.assertIn("[launch]", txt)
+            self.assertIn("fold_unchanged = true", txt)
+            self.assertIn('history_panel = "left"', txt)
 
 
 @unittest.skipUnless(HAS_NVIM_010 and os.name == "posix", "requires Neovim >= 0.10 on POSIX")
@@ -161,6 +188,7 @@ class BlueUIHeadlessNeovimTests(unittest.TestCase):
             "BLUE_REPO_DIR": str(ROOT),
             "BLUE_TARGET_ROOT": str(self.repo),
             "BLUE_NO_PLUGINS": "1",
+            "BLUE_CONFIG_FILE": str(self.xdg / "nonexistent-config.toml"),
             "XDG_DATA_HOME": str(self.xdg / "data"),
             "XDG_STATE_HOME": str(self.xdg / "state"),
             "XDG_CACHE_HOME": str(self.xdg / "cache"),
@@ -339,7 +367,8 @@ assert(vim.fn.maparg("<2-LeftMouse>", "n", false, true).lhs ~= nil, "<2-LeftMous
 for _, k in ipairs({{ "1", "2", "3", "o", "za", "zo", "zc", "<Left>", "<Right>", "g", "H" }}) do
   assert(vim.fn.maparg(k, "n", false, true).lhs ~= nil, "rail keymap missing: " .. k)
 end
-assert(vim.fn.maparg("<Space>", "n", false, true).lhs == nil, "sidebar must not map <Space> alone (conflicts with <leader>)")
+local sp_map = vim.fn.maparg("<Space>", "n", false, true)
+assert(sp_map.lhs ~= nil and sp_map.nowait ~= 1, "sidebar must bind <Space> without nowait so <Space>1/2/3 work")
 for _, gk in ipairs({{ " 1", " 2", " 3" }}) do
   assert(vim.fn.maparg(gk, "n", false, true).lhs ~= nil, "global mode keymap missing: " .. gk)
 end
@@ -410,7 +439,7 @@ end
 -- Top bar tabline & right-pane winbar & unified palette items
 local tl = chrome.tabline()
 assert(tl:find("api_refactor", 1, true) ~= nil, "tabline should show open task tab")
-assert(tl:find("[Board]", 1, true) ~= nil and tl:find("[Files]", 1, true) ~= nil and tl:find("[Changes]", 1, true) ~= nil, "tabline should show mode pills")
+assert(tl:find("Board", 1, true) ~= nil and tl:find("Files", 1, true) ~= nil and tl:find("Diff", 1, true) ~= nil, "tabline should show Board/Files/Diff pills")
 local pitems = chrome.build_palette_items()
 assert(#pitems >= 10, "command palette should include tasks and actions")
 
@@ -420,12 +449,18 @@ local sbuf = vim.api.nvim_get_current_buf()
 assert(vim.bo[sbuf].modifiable == true, "editable stage file keeps modifiable=true")
 assert(vim.b[sbuf].blue_edit_mode == false, "editable file starts in [VIEW] mode")
 assert(vim.fn.maparg("q", "n", false, true).lhs ~= nil, "[VIEW] mode maps q to quit")
+for _, mk in ipairs({{ "1", "2", "3" }}) do
+  assert(vim.fn.maparg(mk, "n", false, true).lhs ~= nil, "[VIEW] mode must bind " .. mk .. " for mode switching")
+end
+local view_sp = vim.fn.maparg("<Space>", "n", false, true)
+assert(view_sp.lhs ~= nil and view_sp.nowait ~= 1, "[VIEW] <Space> must not use nowait so <Space>1/2/3 work")
 assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge")
 
 assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
 assert(vim.b[sbuf].blue_edit_mode == true)
 assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "", "[EDIT] mode restores line numbers/signcolumn and clears padding")
 assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
+assert(vim.fn.maparg("1", "n", false, true).lhs == nil, "[EDIT] mode frees 1/2/3 for Vim counts")
 assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
 assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
 
@@ -495,26 +530,134 @@ vim.api.nvim_win_set_cursor(st.win, {{ arc_line, 0 }})
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
 assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/legacy_done/README%.md$"), "archived task should open README.md")
 
--- Diff-mode windows enforce hybrid wrap (wrap=true for Markdown, wrap=false for code), no folds, no conceal drift, and muted tints/filler
+-- Diff-mode windows enforce uniform wrap=false (1:1 scrollbind sync), diff folding, no conceal drift, scrollopt hor, and readable dark tints
 assert(vim.opt.fillchars:get().diff ~= nil and vim.opt.fillchars:get().diff ~= "-", "fillchars.diff must override default '-' filler")
+assert(vim.o.scrollopt:find("hor", 1, true) ~= nil, "scrollopt must include hor for synced horizontal diff scrolling")
 local da_hl = vim.api.nvim_get_hl(0, {{ name = "DiffAdd", link = false }})
-assert(da_hl.bg == 0x1a2f23 and da_hl.fg == nil, "DiffAdd must use muted #1a2f23 without fg override")
+assert(da_hl.bg == 0x1c3829 and da_hl.fg == nil, "DiffAdd must use readable #1c3829 without fg override")
+local ddel_hl = vim.api.nvim_get_hl(0, {{ name = "DiffviewDiffAddAsDelete", link = false }})
+assert(ddel_hl.bg == 0x3e1f26 and ddel_hl.ctermbg == 52, "DiffviewDiffAddAsDelete must define both truecolor bg and 256-color ctermbg")
 local ddim_hl = vim.api.nvim_get_hl(0, {{ name = "DiffviewDiffDeleteDim", link = false }})
-assert(ddim_hl.fg == 0x2a2f3a, "DiffviewDiffDeleteDim must be dimmed")
+assert(ddim_hl.fg == 0x3b4261, "DiffviewDiffDeleteDim must be dimmed")
 
 local dw = vim.api.nvim_get_current_win()
 vim.wo[dw].diff = true
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == true and vim.wo[dw].foldenable == false and vim.wo[dw].conceallevel == 0, "Markdown diff window must wrap without folds or conceal drift")
+assert(vim.wo[dw].wrap == false and vim.wo[dw].foldenable == true and vim.wo[dw].foldmethod == "diff" and vim.wo[dw].conceallevel == 0, "diff window must enforce wrap=false and fold unchanged hunks by default")
 assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
+vim.t.blue_diff_fold = false
+_G.BlueApplyDiffWindowOpts(dw)
+assert(vim.wo[dw].foldenable == false, "disabling blue_diff_fold must expand full file")
+vim.t.blue_diff_fold = nil
 vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true, "code diff window must disable wrap while keeping line numbers")
+assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true and vim.wo[dw].foldenable == true, "code diff window must disable wrap while folding unchanged hunks by default")
 vim.wo[dw].diff = false
 
 vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
 """
         proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(out_json.read_text().strip(), "OK")
+
+    def test_config_files_right_pane_extra_docs_space_fold_and_empty_repo(self):
+        # Add an extra Markdown doc inside api_refactor task dir and a nested code directory
+        (self.repo / ".coworkers/tasks/api_refactor/analysis.md").write_text("# Analysis\n", encoding="utf-8")
+        (self.repo / "src").mkdir()
+        (self.repo / "src/util.py").write_text("x = 1\n", encoding="utf-8")
+        cfg_file = self.base / "custom-config.toml"
+        cfg_file.write_text(
+            '[launch]\nreadonly = false\n\n[ui]\nicons = "nerd"\nrail_width = 34\n\n[diff]\nfold_unchanged = false\ncontext_lines = 6\nhistory_panel = "bottom"\n',
+            encoding="utf-8",
+        )
+        empty_repo = self.base / "no-blueberry-repo"
+        empty_repo.mkdir()
+        out_json = self.base / "result_v2.json"
+        lua = f"""
+local bcfg = require("blue.config")
+local sidebar = require("blue.sidebar")
+local watch = require("blue.watch")
+
+-- 1. Config parsing + icon presets
+local cfg = bcfg.load()
+assert(bcfg.has_config() == true, "custom config.toml should be loaded")
+assert(cfg.ui.icons == "nerd", "expected icons=nerd, got " .. tostring(cfg.ui.icons))
+assert(cfg.ui.rail_width == 34, "expected rail_width=34")
+assert(cfg.diff.fold_unchanged == false, "expected fold_unchanged=false from config.toml")
+assert(cfg.diff.context_lines == 6, "expected context_lines=6")
+assert(cfg.diff.history_panel == "bottom", "expected history_panel=bottom")
+assert(bcfg.icons().board ~= nil and bcfg.icons().files ~= nil and bcfg.icons().changes ~= nil)
+
+-- 2. Open sidebar: extra doc analysis.md appears dynamically in SPACES / TASKS
+local root = {str(self.repo)!r}
+sidebar.open(root, "api_refactor")
+local st = sidebar.get_state()
+vim.wait(3000, function() return st.data ~= nil and st.initial_loaded end, 25)
+assert(st.data ~= nil, "sidebar should load")
+
+local has_analysis = false
+local space_task_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "analysis.md" then
+    has_analysis = true
+  end
+  if item.kind == "space_task" and item.task and item.task.task == "api_refactor" then
+    space_task_line = lnum
+  end
+end
+assert(has_analysis, "extra task doc analysis.md must appear dynamically in SPACES / TASKS")
+assert(space_task_line ~= nil, "api_refactor space_task row must exist")
+
+-- 3. <CR> and <Space> fold/unfold space_task without leaving the left rail
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ space_task_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_get_current_win() == st.win, "<CR> on space_task must keep focus in left rail")
+assert(st.expanded_tasks["api_refactor"] == false, "<CR> on expanded space_task must collapse it")
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Space>", true, false, true), "x", false)
+assert(st.expanded_tasks["api_refactor"] == true, "<Space> on collapsed space_task must expand it")
+
+-- 4. [Files] switches left rail to Project File Tree, folds/unfolds dirs, and opens code in RIGHT pane
+sidebar.switch_mode("files")
+assert(st.rail_mode == "files", "switch_mode('files') must switch left rail to Project File Tree")
+local src_dir_line, app_file_line = nil, nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "fs_dir" and item.rel == "src" then src_dir_line = lnum end
+  if item.kind == "fs_file" and item.rel == "app.py" then app_file_line = lnum end
+end
+assert(src_dir_line ~= nil, "Project File Tree must list src/ directory")
+assert(app_file_line ~= nil, "Project File Tree must list app.py")
+
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ src_dir_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(st.file_tree_expanded["src"] == true, "<CR> on fs_dir must expand directory")
+local has_util = false
+for _, item in pairs(st.line_map) do
+  if item.kind == "fs_file" and item.rel == "src/util.py" then has_util = true end
+end
+assert(has_util, "expanding src/ must show src/util.py")
+
+sidebar.open_file_in_right_pane(root .. "/app.py", true)
+assert(vim.api.nvim_get_current_win() ~= st.win, "opening code file must focus right pane")
+assert(vim.api.nvim_buf_get_name(0):match("/app%.py$"), "right pane should show app.py")
+assert(vim.bo[vim.api.nvim_win_get_buf(st.win)].filetype == "blue_sidebar", "left rail buffer must remain blue_sidebar")
+sidebar.switch_mode("board")
+assert(st.rail_mode == "board", "switch_mode('board') must restore Task Board rail")
+
+-- 5. watch.compute_signature detects newly added stage files
+local sig_before = watch.compute_signature(root)
+vim.fn.writefile({{ "# Stage 02" }}, root .. "/.coworkers/tasks/api_refactor/stages/02_new.md")
+local sig_after = watch.compute_signature(root)
+assert(sig_before ~= sig_after, "watch signature must change when a new stage file is created")
+
+-- 6. Graceful empty state when .coworkers/ does not exist
+sidebar.open({str(empty_repo)!r})
+assert(st.data and st.data.missing_store == true, "missing .coworkers/ should render clean empty state")
+
+vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
+"""
+        proc = self._run_nvim_lua(lua, extra_env={"BLUE_CONFIG_FILE": str(cfg_file)})
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
         self.assertEqual(out_json.read_text().strip(), "OK")
 

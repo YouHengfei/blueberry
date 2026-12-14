@@ -1,5 +1,6 @@
 -- Main entry module for Blueberry's isolated Neovim cockpit (blue-ui).
 
+local bcfg = require("blue.config")
 local coord = require("blue.coord")
 local chrome = require("blue.chrome")
 local sidebar = require("blue.sidebar")
@@ -76,10 +77,13 @@ function M.set_edit_mode(buf, enabled)
   end
 
   local map_opts = { buffer = buf, silent = true, nowait = true }
+  local km = bcfg.get().keymaps or {}
+  local quit_key = km.quit or "q"
+  local edit_key = km.edit or "e"
 
   if enabled then
     vim.b[buf].blue_edit_mode = true
-    for _, key in ipairs({ "q", "<Esc>", "e", "<Space>", "<PageDown>", "<PageUp>" }) do
+    for _, key in ipairs({ quit_key, "q", "<Esc>", edit_key, "e", "<Space>", "<PageDown>", "<PageUp>", "1", "2", "3" }) do
       pcall(vim.keymap.del, "n", key, { buffer = buf })
     end
     for _, key in ipairs(VIEW_GUARD_KEYS) do
@@ -94,12 +98,12 @@ function M.set_edit_mode(buf, enabled)
         return
       end
       M.set_edit_mode(buf, false)
-      vim.notify("blue: saved — back in [VIEW] mode (q to quit)", vim.log.levels.INFO)
+      vim.notify("blue: saved — back in [VIEW] mode (" .. quit_key .. " to quit)", vim.log.levels.INFO)
     end, map_opts)
 
     vim.keymap.set("n", "<Esc><Esc>", function()
       M.set_edit_mode(buf, false)
-      vim.notify("blue: [VIEW] mode (q to quit)", vim.log.levels.INFO)
+      vim.notify("blue: [VIEW] mode (" .. quit_key .. " to quit)", vim.log.levels.INFO)
     end, map_opts)
 
     sync_window_margins(buf, true)
@@ -113,22 +117,27 @@ function M.set_edit_mode(buf, enabled)
   pcall(vim.keymap.del, "i", "<C-s>", { buffer = buf })
   pcall(vim.keymap.del, "n", "<Esc><Esc>", { buffer = buf })
 
-  vim.keymap.set("n", "q", sidebar.quit_all, map_opts)
+  vim.keymap.set("n", quit_key, sidebar.quit_all, map_opts)
   vim.keymap.set("n", "<Esc>", sidebar.focus, map_opts)
+  vim.keymap.set("n", "1", function() sidebar.switch_mode("board") end, map_opts)
+  vim.keymap.set("n", "2", function() sidebar.switch_mode("files") end, map_opts)
+  vim.keymap.set("n", "3", function() sidebar.switch_mode("diff") end, map_opts)
   vim.keymap.set("n", "<Space>", "<C-f>", { buffer = buf, silent = true })
   vim.keymap.set("n", "<PageDown>", "<C-f>", { buffer = buf, silent = true })
   vim.keymap.set("n", "<PageUp>", "<C-b>", { buffer = buf, silent = true })
 
   if not is_locked then
-    vim.keymap.set("n", "e", function()
+    vim.keymap.set("n", edit_key, function()
       if M.set_edit_mode(buf, true) then
         vim.notify("blue: [EDIT] mode — <C-s> save&view · <Space>e or <Esc><Esc> view", vim.log.levels.INFO)
       end
     end, map_opts)
     for _, key in ipairs(VIEW_GUARD_KEYS) do
-      vim.keymap.set("n", key, function()
-        vim.notify("blue: [VIEW] mode — press 'e' to edit", vim.log.levels.INFO)
-      end, map_opts)
+      if key ~= edit_key and key ~= quit_key then
+        vim.keymap.set("n", key, function()
+          vim.notify("blue: [VIEW] mode — press '" .. edit_key .. "' to edit", vim.log.levels.INFO)
+        end, map_opts)
+      end
     end
   end
 
@@ -169,11 +178,38 @@ function M.quote_visual_to_handoff()
   sidebar.open_handoff_for_task(nil, string.format("%s:%s — ", rel, range))
 end
 
+local function focus_right_before_pick()
+  if type(sidebar.close_float_rail_if_open) == "function" then
+    sidebar.close_float_rail_if_open()
+  end
+  if type(sidebar.ensure_right_win) == "function" then
+    local rwin = sidebar.ensure_right_win()
+    if rwin and vim.api.nvim_win_is_valid(rwin) then
+      vim.api.nvim_set_current_win(rwin)
+    end
+  end
+end
+
 function M.pick_files()
   local cwd = active_workspace_dir()
+  focus_right_before_pick()
   local ok_mini, mini_pick = pcall(require, "mini.pick")
   if ok_mini then
-    mini_pick.builtin.files(nil, { source = { cwd = cwd } })
+    mini_pick.builtin.files(nil, {
+      source = {
+        cwd = cwd,
+        choose = function(item)
+          if type(item) == "string" and item ~= "" then
+            local full = item:sub(1, 1) == "/" and item or (cwd .. "/" .. item)
+            vim.schedule(function()
+              sidebar.open_file_in_right_pane(full, true)
+            end)
+            return
+          end
+          return mini_pick.default_choose(item)
+        end,
+      },
+    })
     return
   end
   local ok_fzf, fzf = pcall(require, "fzf-lua")
@@ -189,13 +225,14 @@ function M.pick_files()
   local files = vim.split(vim.trim(res.stdout or ""), "\n", { plain = true, trimempty = true })
   vim.ui.select(files, { prompt = "Files (" .. vim.fn.fnamemodify(cwd, ":t") .. "):" }, function(choice)
     if choice then
-      vim.cmd("edit " .. vim.fn.fnameescape(cwd .. "/" .. choice))
+      sidebar.open_file_in_right_pane(cwd .. "/" .. choice, true)
     end
   end)
 end
 
 function M.grep_files()
   local cwd = active_workspace_dir()
+  focus_right_before_pick()
   local ok_mini, mini_pick = pcall(require, "mini.pick")
   if ok_mini then
     mini_pick.builtin.grep_live(nil, { source = { cwd = cwd } })
@@ -263,15 +300,16 @@ function M.setup(opts)
     M.quote_visual_to_handoff()
   end, { silent = true, desc = "Blue: Quote lines to Handoff" })
 
-  vim.keymap.set("n", "<C-p>", chrome.open_palette, { silent = true, desc = "Blue: Search or run palette" })
+  local palette_key = (bcfg.get().keymaps and bcfg.get().keymaps.palette) or "<C-p>"
+  vim.keymap.set("n", palette_key, chrome.open_palette, { silent = true, desc = "Blue: Search or run palette" })
   vim.keymap.set("n", "<leader>p", chrome.open_palette, { silent = true, desc = "Blue: Search or run palette" })
-  vim.keymap.set("n", "<leader>ff", M.pick_files, { silent = true, desc = "Blue: Find files" })
+  vim.keymap.set("n", "<leader>ff", function() sidebar.switch_mode("files", true) end, { silent = true, desc = "Blue: Find files" })
   vim.keymap.set("n", "<leader>fg", M.grep_files, { silent = true, desc = "Blue: git grep" })
   vim.keymap.set("n", "<leader>b", sidebar.toggle_rail, { silent = true, desc = "Blue: Toggle left rail" })
   vim.keymap.set("n", "<leader>1", function() sidebar.switch_mode("board") end, { silent = true, desc = "Blue: Board mode" })
   vim.keymap.set("n", "<leader>2", function() sidebar.switch_mode("files") end, { silent = true, desc = "Blue: Files mode" })
-  vim.keymap.set("n", "<leader>3", function() sidebar.switch_mode("changes") end, { silent = true, desc = "Blue: Changes mode" })
-  vim.keymap.set("n", "<leader>d", sidebar.toggle_changes_mode, { silent = true, desc = "Blue: Toggle Changes/Diff" })
+  vim.keymap.set("n", "<leader>3", function() sidebar.switch_mode("diff") end, { silent = true, desc = "Blue: Diff mode" })
+  vim.keymap.set("n", "<leader>d", sidebar.toggle_changes_mode, { silent = true, desc = "Blue: Toggle Diff mode" })
   vim.keymap.set("n", "<leader>e", function()
     local buf = vim.api.nvim_get_current_buf()
     local st = sidebar.get_state()
