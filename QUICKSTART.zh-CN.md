@@ -131,16 +131,18 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 
 1. **首次安装（通过 `NVIM_APPNAME=blue` 彻底隔离，不影响个人 Neovim）：**
    ```bash
-   ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+   /path/to/blueberry/bin/blue-ui --install
    blue-ui --sync
+   # 可选：生成 ~/.config/blue/config.toml 自定义默认配置
+   blue-ui --init-config
    ```
 2. **在任意已接入 blueberry 的项目根目录启动：**
    ```bash
    blue-ui                 # 在 tmux >= 3.2 中也可使用 `blue-ui --popup`
    ```
 3. **阅读优先（Viewer-First）高效巡检：**
-   - **左侧栏：** 优先查看 **Needs you**（`blocked` / `review`）待处理任务，按 `o` 或 `<CR>` 展开 `stages/`，按 `l` 在底部打开最新 `runs/*.log` 自动追踪。
-   - **顶栏切换（`1` / `2` / `3`）：** 一键切换 **`[Board]`**（渲染后 Markdown）、**`[Files]`**（按任务 worktree 找代码文件）与 **`[Changes]`**（`diffview.nvim` 并排代码 Diff，自动识别工作区改动、未推送提交或分支差异）。
+   - **左侧栏：** 优先查看 **Needs you**（`blocked` / `review`）待处理任务，按 `<CR>` 或 `<Space>` 折叠/展开任务目录与 `stages/`，按 `l` 在底部打开最新 `runs/*.log` 自动追踪。
+   - **顶栏切换（任意面板按 `1` / `2` / `3` 或 `<Space>1/2/3`）：** 一键切换 **`[Board]`**（渲染后 Markdown）、**`[Files]`**（左侧全仓库文件树，附带 `M`/`?` Git 标记，`f` 模糊找文件、`F` 搜索）与 **`[Diff]`**（`diffview.nvim` 并排代码 Diff，默认折叠未改动上下文仅聚焦变更块——按 `z` 切换全文件、` ]c`/`[c` 跳转变更块）。
    - **快捷动作：** 按 `h` 弹出 Markdown 框提交 `handoff`，按 `p` 通过 OSC 52 一键复制接力提示词，按 `<Ctrl-p>` 呼出全局命令面板，按 `q` 随时干净退出。
 
 ---

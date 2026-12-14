@@ -170,45 +170,51 @@ with `flock` + CAS revision checks.
 
 ```bash
 # Prerequisites: Neovim >= 0.10, Python 3.10+, git (tmux >= 3.2 optional)
-ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+/path/to/blueberry/bin/blue-ui --install   # symlinks ~/.local/bin/blue-ui
 
 # One-time deterministic plugin install (render-markdown, diffview, mini.pick, treesitter)
 blue-ui --sync
 
-# Verify environment (nvim, python3, git, tmux OSC 52)
+# Optional: generate ~/.config/blue/config.toml to customize defaults (popup, icons, diff, keymaps)
+blue-ui --init-config
+
+# Verify environment (nvim, python3, git, tmux popup target & OSC 52)
 blue-ui --checkhealth
 ```
 
-*(Works offline without plugins via `blue-ui --no-plugins`, or ASCII-only via `blue-ui --ascii`.)*
+*(Zero-config by default; works offline via `blue-ui --no-plugins`, or ASCII-only via `blue-ui --ascii`.)*
 
 ### Launching
 
 ```bash
-blue-ui                          # Open cockpit for the current project
+blue-ui                          # Open cockpit for the current project (works from any repo path)
 blue-ui --root /path/to/repo     # Target another blueberry-enabled repository
 blue-ui --task startup_latency   # Jump straight to a specific task
-blue-ui --popup                  # Open as a tmux >= 3.2 popup (falls back to direct TUI)
+blue-ui --popup                  # Open in a tmux >= 3.2 popup on the current client (falls back outside tmux)
 blue-ui --readonly               # Read-only inspection (no coord.py mutations or file edits)
 ```
 
-Optional `~/.tmux.conf` one-key popup binding:
+Optional `~/.tmux.conf` one-key popup binding (calls `display-popup` directly so it always targets your current `tmux` client):
 
 ```tmux
-bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"'
+bind-key B display-popup -E -w 92% -h 90% -d "#{pane_current_path}" "~/.local/bin/blue-ui"
 ```
 
 ### Viewer-First keymaps
 
-`blue-ui` opens in **Viewer-First (`[VIEW]`)** mode so `q` always exits cleanly, clicks
-work everywhere, and `.coworkers/tasks/*/state.md` stays read-only:
+`blue-ui` opens in **Viewer-First (`[VIEW]`)** mode with minimal daily defaults (`j/k`,
+`Enter`/`Space`, `1/2/3`, `e`, `q`, `?` for full cheatsheet). Advanced defaults and
+keymaps can be customized in `~/.config/blue/config.toml`:
 
 | Key | Action |
 |---|---|
-| `1` / `2` / `3` (or top bar click) | Switch right pane between **`[Board]`**, **`[Files]`**, and **`[Changes]`** |
+| `1` / `2` / `3` (or `<Space>1/2/3`) | Switch between **`[Board]`** (tasks), **`[Files]`** (project file tree), and **`[Diff]`** (Git diff) from any pane |
 | `<Ctrl-p>` | Unified fuzzy Command Palette (tasks, files, and `coord.py` actions) |
-| `<CR>` / `o` (in left rail) | Open selected task/stage/file; expand/collapse `SPACES / TASKS` or `stages/` |
+| `<CR>` / `<Space>` (in left rail) | Fold/unfold task dirs, `stages/`, project folders, or Diffview folders; open files on right |
+| `f` / `F` (in left rail) | Fuzzy file finder (`mini.pick`) / Live grep inside the active task workspace |
 | `e` / `<Ctrl-s>` / `<Esc>` | Enter `[EDIT]` mode on editable files (`stages/`, code); save & return to `[VIEW]`; back to rail |
-| `l` / `d` / `g` / `H` | Toggle bottom `runs/*.log` auto-tail split; open smart `[Changes]` diff (`g` scope, `H` history) |
+| `l` / `d` / `g` / `H` | Toggle bottom `runs/*.log` auto-tail split; open smart `[Diff]` (`g` scope, `H` history) |
+| `z` / `]c` / `[c` / `v` (Diffview) | Toggle changed-hunks vs full file; jump next/prev hunk; toggle single-pane/side-by-side |
 | `h` / `D` / `S` / `p` | Floating Markdown `handoff`, `decide`, `set-state`, or copy pickup prompt (OSC 52) |
 | `c` / `C` / `?` / `q` | Toggle `Closed` tasks, `CLAIMS`, keymap help, or quit cockpit |
 
@@ -219,9 +225,10 @@ work everywhere, and `.coworkers/tasks/*/state.md` stays read-only:
    click a task or expand `stages/` to read the rendered `state.md` and active stage plan.
 3. Press `l` to tail the latest `runs/<id>/*.log` in a bottom split while keeping the plan
    visible above.
-4. Press `3` (or `d`) to open **`[Changes]`** (`diffview.nvim` side-by-side diff, auto-scoped
+4. Press `3` (or `d`) to open **`[Diff]`** (`diffview.nvim` side-by-side diff, auto-scoped
    to working-tree changes, unpushed commits, or branch diff). Press `<CR>` on a file to
-   scroll the code with `<Ctrl-u>`/`<Ctrl-d>` and `v` to toggle single/side-by-side panes.
+   scroll the code with `<Ctrl-u>`/`<Ctrl-d>`, `z` to toggle changed-hunks vs full file, and
+   `v` to toggle single/side-by-side panes.
 5. Press `h` to submit a CAS-safe `handoff` (or `p` to copy the pickup prompt via OSC 52
    and paste it directly into your Executor's pane), then press `q` to return to your shell.
 
@@ -234,8 +241,8 @@ If the source, current project root, or target harness is missing or ambiguous, 
 Preserve existing instructions, boards, running work, reservations and evidence,
 including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
 Ask before editing a Git-tracked AGENTS.md, CLAUDE.md or .gitignore, resolving conflicts, creating tasks or migrating.
-Use local copies, not symlinks. Do not change global settings, run workloads/cleanup, or commit/push.
-Validate, report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide.
+Use local copies (including full .coworkers/tools/{coord.py,coord_lib/}), not symlinks. Do not change global settings (or ~/.local/bin/blue-ui), run workloads/cleanup, or commit/push.
+Validate (including coord.py snapshot, coord.py check --links --format text, and git check-ignore -v), report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide (with optional blue-ui setup commands).
 ```
 
 ## Update an installation
@@ -247,12 +254,13 @@ Installed copies change only through the explicit [update procedure](INSTALL.md#
 Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Update procedure for
 the current project and its installed harness(es).
 If the source, project root, or harness is missing or ambiguous, or no installation exists, ask first.
+First audit both installed blueberry assets (coord.py install-diff, including .coworkers/tools/coord_lib/) and all existing task assets (run the latest coord.py check --links --format text read-only).
 Compare each installed asset with the source; propose an additive merge that preserves
 local modifications, unrelated instructions and other harness resources (including
 clean migration from legacy .pi/APPEND_SYSTEM.md, .pi/skills/, or local-tests-cleaner copies after approval).
-Layout/board changes require the documented paused-writer migration (coord.py migrate-layout); never mix a new
-cleaner with an unmigrated live board. Do not run workloads, cleanup or commit/push.
-Report applied, skipped and conflicting changes with required reload steps.
+If any existing task layout, active state.md schema/chronological order, or index/archive entry mismatches the latest version, do NOT leave a mixed-version installation: require my approval for a paused-writer window + backup, then transfer incompatible active task assets losslessly (coord.py migrate-layout + additive v3 field/section/bottom-latest normalization without dropping or fabricating timestamps, attribution, or evidence paths; keep closed/archived task prose byte-for-byte intact and reconcile index/archive pointers only). If writers cannot pause or transfer is declined, abort and keep the old version untouched.
+After applying updates and any approved transfer, you MUST run coord.py check --links --format text (must pass Check: OK with zero structural/schema/link issues) and coord.py status --all --format json to verify self-consistency. Do not run workloads, cleanup, global blue-ui installs, or commit/push.
+Report applied, transferred, skipped and conflicting changes with required reload steps.
 ```
 
 ## Uninstall
@@ -292,10 +300,10 @@ patterns and migration gates are in [INSTALL.md](INSTALL.md):
    `.coworkers/` subdirs; ask first if `.gitignore` is tracked, with `info/exclude` as
    fallback), and selectively exclude local harness copies in `info/exclude` without
    blanket-ignoring `.agents/`, `.pi/` or `.claude/`.
-4. **Verify and report:** verify links, skill frontmatter, `coord.py snapshot`, duplicate
-   discovery, and `git check-ignore -v` (confirming `/.coworkers/` and local harness
-   copies are ignored while tracked harness/project files stay unignored), then report
-   changes and harness reload commands.
+4. **Verify and report:** verify links, skill frontmatter, `coord.py snapshot`,
+   `coord.py check --links --format text`, duplicate discovery, and `git check-ignore -v`
+   (confirming `/.coworkers/` and local harness copies are ignored while tracked
+   harness/project files stay unignored), then report changes and harness reload commands.
 
 For publication, local-only task records must be absent from the entire published
 history when not approved—not merely removed in its last commit (see

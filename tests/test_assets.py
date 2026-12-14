@@ -28,6 +28,8 @@ class AssetTests(unittest.TestCase):
         self.assertIn("discussion-only", text)
         self.assertIn("stage change", text)
         self.assertIn("compaction", text)
+        self.assertIn("decide", text)
+        self.assertIn("handoff", text)
         self.assertNotIn("| Resource |", text)
         self.assertNotIn("## Current task", text)
 
@@ -205,6 +207,9 @@ class AssetTests(unittest.TestCase):
                          "## Setup procedure",
                          "## Update procedure", "## Uninstall procedure",
                          "## Legacy board migration",
+                         "check --links --format text",
+                         "status --all --format json",
+                         "No mixed-version state",
                          "Never blanket-ignore `.agents/`, `.pi/` or `.claude/`"):
             self.assertIn(required, install)
         pi_adapter = (ROOT / "toolkit/specific/agent-specific/pi/README.md").read_text()

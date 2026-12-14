@@ -169,19 +169,23 @@ boards, tail `runs/*.log`, and audit Git diffs without leaving your terminal?
 
 1. **One-time setup (isolated via `NVIM_APPNAME=blue`):**
    ```bash
-   ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+   /path/to/blueberry/bin/blue-ui --install
    blue-ui --sync
+   # Optional: generate ~/.config/blue/config.toml to customize defaults
+   blue-ui --init-config
    ```
 2. **Open the cockpit in any blueberry project:**
    ```bash
    blue-ui                 # or `blue-ui --popup` inside tmux >= 3.2
    ```
 3. **Inspect & act in Viewer-First mode:**
-   - **Left rail:** Jump straight to **Needs you** (`blocked`/`review`) tasks, expand
-     `stages/` with `o` or `<CR>`, and press `l` to auto-tail the latest `runs/*.log`.
-   - **Top bar (`1` / `2` / `3`):** Switch between **`[Board]`** (rendered Markdown),
-     **`[Files]`** (worktree file picker), and **`[Changes]`** (`diffview.nvim` side-by-side
-     diff with automatic working-tree / unpushed / branch scoping).
+   - **Left rail:** Jump straight to **Needs you** (`blocked`/`review`) tasks, fold/unfold
+     task folders and `stages/` with `<CR>` or `<Space>`, and press `l` to auto-tail `runs/*.log`.
+   - **Top bar (`1` / `2` / `3` or `<Space>1/2/3` from any pane):** Switch between
+     **`[Board]`** (rendered Markdown), **`[Files]`** (left Project File Tree of all
+     workspace files with `M`/`?` git badges, `f` fuzzy find, `F` grep), and **`[Diff]`**
+     (`diffview.nvim` side-by-side diff, folded to changed hunks by default—press `z` for
+     full file, `]c`/`[c` for hunks).
    - **Actions:** Press `h` for a floating Markdown `handoff`, `p` to copy the task's pickup
      prompt over OSC 52, `<Ctrl-p>` for the command palette, and `q` to quit cleanly.
 

@@ -104,44 +104,49 @@ Pi、Antigravity 和 Codex 默认共享 `AGENTS.md` 与 `.agents/skills/`；Clau
 
 ```bash
 # 前置依赖：Neovim >= 0.10、Python 3.10+、git（tmux >= 3.2 可选）
-ln -sf /path/to/blueberry/bin/blue-ui ~/.local/bin/blue-ui
+/path/to/blueberry/bin/blue-ui --install   # 自动软链到 ~/.local/bin/blue-ui
 
 # 首次按锁版本安装插件（render-markdown、diffview、mini.pick、treesitter）
 blue-ui --sync
 
-# 环境自检（nvim、python3、git、tmux OSC 52）
+# 可选：生成全局配置文件 ~/.config/blue/config.toml（自定义 popup、图标、Diff 折叠、按键）
+blue-ui --init-config
+
+# 环境自检（nvim、python3、git、tmux 弹窗目标与 OSC 52）
 blue-ui --checkhealth
 ```
 
-*（无网络或离线环境可用 `blue-ui --no-plugins` 纯 Lua 运行，无 Nerd Font 终端可用 `blue-ui --ascii`。）*
+*（默认零配置开箱即用；无网络可用 `blue-ui --no-plugins`，无特殊字体可用 `blue-ui --ascii`。）*
 
 ### 启动方式
 
 ```bash
-blue-ui                          # 打开当前项目的驾驶舱
+blue-ui                          # 在任意已接入项目目录下直接启动
 blue-ui --root /path/to/repo     # 指定任意已接入 blueberry 的仓库
 blue-ui --task startup_latency   # 启动后直接定位到指定任务
-blue-ui --popup                  # 以 tmux >= 3.2 弹窗打开（无 tmux 自动回退直启）
+blue-ui --popup                  # 在当前 tmux 客户端弹窗打开（无 tmux 自动回退直启）
 blue-ui --readonly               # 只读巡检模式（禁止 coord.py 写操作与文件编辑）
 ```
 
-可选 `~/.tmux.conf` 一键弹窗绑定：
+可选 `~/.tmux.conf` 一键弹窗绑定（直接调用 `display-popup`，确保始终在当前终端窗口弹出）：
 
 ```tmux
-bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"'
+bind-key B display-popup -E -w 92% -h 90% -d "#{pane_current_path}" "~/.local/bin/blue-ui"
 ```
 
 ### 阅读优先（Viewer-First）常用按键
 
-`blue-ui` 默认以 **`[VIEW]` 只读浏览模式**启动，支持鼠标点击与滚轮，按 `q` 随时干净退出，且 `.coworkers/tasks/*/state.md` 强制只读以保护 CAS 写入边界：
+`blue-ui` 默认以 **`[VIEW]` 只读浏览模式**启动，日常只需记住极简核心键（`j/k`、`Enter`/`Space`、`1/2/3`、`e`、`q`，按 `?` 查看完整速查表）；如需自定义默认行为与快捷键，可在 `~/.config/blue/config.toml` 配置：
 
 | 按键 | 作用 |
 |---|---|
-| `1` / `2` / `3`（或点击顶栏） | 在 **`[Board]`**（任务板）、**`[Files]`**（代码文件）、**`[Changes]`**（Git Diff）间切换 |
+| `1` / `2` / `3`（或 `<Space>1/2/3`） | 在任意面板切换 **`[Board]`**（任务板）、**`[Files]`**（项目文件树）、**`[Diff]`**（Git Diff） |
 | `<Ctrl-p>` | 全局模糊命令面板（跳任务、找文件、执行 `coord.py` 动作） |
-| `<CR>` / `o`（左侧栏） | 打开选中的任务/阶段/文件；展开或折叠 `SPACES / TASKS` 与 `stages/` |
+| `<CR>` / `<Space>`（左侧栏） | 折叠/展开任务目录、`stages/`、项目文件夹或 Diffview 目录；在右侧打开文件 |
+| `f` / `F`（左侧栏） | 在当前任务工作区内模糊找文件（`mini.pick`）/ 全局搜索（Live grep） |
 | `e` / `<Ctrl-s>` / `<Esc>` | 对可编辑文件（`stages/`、源码）进入 `[EDIT]`；保存并回到 `[VIEW]`；返回左侧栏 |
-| `l` / `d` / `g` / `H` | 底部开关 `runs/*.log` 自动追踪分屏；打开智能 `[Changes]` Diff（`g` 切范围、`H` 看历史） |
+| `l` / `d` / `g` / `H` | 底部开关 `runs/*.log` 自动追踪分屏；打开智能 `[Diff]`（`g` 切范围、`H` 看历史） |
+| `z` / `]c` / `[c` / `v`（Diff） | 切换仅看变更块/全文件；跳转上下变更块；切换单栏/双栏对比 |
 | `h` / `D` / `S` / `p` | 浮动 Markdown 框提交 `handoff` / `decide` / 切状态，或一键 OSC 52 复制接力提示词 |
 | `c` / `C` / `?` / `q` | 折叠/展开 `Closed` 已关闭任务、`CLAIMS` 资源锁、按键帮助或退出 |
 
@@ -150,7 +155,7 @@ bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"
 1. 在项目根目录运行 `blue-ui`（或在 `tmux` 中按 `prefix + B`）。
 2. 在左侧栏 **Needs you** 中优先看到 `blocked` / `review` 状态的任务；点击任务或展开 `stages/` 阅读渲染后的 `state.md` 与当前阶段方案。
 3. 按 `l` 在底部打开最新 `runs/<id>/*.log` 实时追踪分屏，对照上方计划检查测试输出。
-4. 按 `3`（或 `d`）切入 **`[Changes]`**（`diffview.nvim` 自动识别工作区改动、未推送提交或分支 Diff）；在左侧文件列表按 `<CR>` 聚焦代码面板后用 `<Ctrl-u>`/`<Ctrl-d>` 翻页，按 `v` 切换单栏/双栏对比。
+4. 按 `3`（或 `d`）切入 **`[Diff]`**（`diffview.nvim` 自动识别工作区改动、未推送提交或分支 Diff）；在左侧文件列表按 `<CR>` 聚焦代码面板后用 `<Ctrl-u>`/`<Ctrl-d>` 翻页，按 `z` 切换仅看变更块/全文件，按 `v` 切换单栏/双栏对比。
 5. 按 `h` 提交带 CAS 校验的 `handoff` 审阅意见（或按 `p` 通过 OSC 52 复制接力提示词直接粘贴给 Executor），最后按 `q` 返回终端。
 
 ## 直接复制给你的 Agent（安装）
@@ -163,8 +168,8 @@ bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"
 如果 blueberry 源码路径、当前项目根目录或目标 Harness 缺失或不明确，先询问我确认，绝不猜测或擅自继续。
 请完整保留项目现有的说明文档、任务板、运行中的作业、资源声明和实验证据，包括 AGENTS.md、CLAUDE.md、.agents/、.pi/ 和 .claude/ 中与 blueberry 无关的其他配置。
 修改已被 Git 跟踪的 AGENTS.md、CLAUDE.md 或 .gitignore、处理冲突、新建任务或迁移旧任务板之前，必须先向我确认。
-仅使用本地文件拷贝，不要创建软链接（symlink）；不要修改全局配置、不要启动/停止作业、不要执行清理，也不要 commit/push。
-完成后请做完整性校验，报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（建议我新开一个会话开始正式工作）。
+仅使用本地文件拷贝（完整拷贝 .coworkers/tools/{coord.py,coord_lib/}），不要创建软链接（symlink）；不要修改全局配置（也不要擅自安装 ~/.local/bin/blue-ui）、不要启动/停止作业、不要执行清理，也不要 commit/push。
+完成后请做完整性校验（含 coord.py snapshot、coord.py check --links --format text 与 git check-ignore -v），报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（含可选 blue-ui 安装命令，并建议我新开一个会话开始正式工作）。
 全程使用简体中文回复（包括确认问题、安装报告和快速上手指南；命令、路径与标识符保留原文）。
 ```
 
@@ -175,9 +180,11 @@ bind-key B run-shell '~/.local/bin/blue-ui --popup --root "#{pane_current_path}"
 ```text
 请阅读 https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md（若本地已克隆 blueberry 仓库也可直接读取本地文件）并按照其中的 Update procedure 更新当前项目及其已安装的 Harness。
 如果源码路径、项目根目录或目标 Harness 缺失或不明确，或当前项目尚未安装 blueberry，先询问我确认。
+更新前先只读审计两类内容：本地已安装资产（coord.py install-diff，含 .coworkers/tools/coord_lib/）以及所有已有任务资产（使用最新版 coord.py check --links --format text 检查）。
 请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md、.pi/skills/ 或 local-tests-cleaner，须经批准后再平滑迁移）。
-如涉及目录结构或任务板格式变更，必须走文档化的停写窗口迁移流程（coord.py migrate-layout）；切勿将新版清理技能混用于未迁移的实时任务板。不要运行作业、不要执行清理，也不要 commit/push。
-请报告已更新、已跳过和存在冲突的项目、所需的重载步骤，并简要说明本次新增的命令或技能。
+若发现任何旧版目录结构、活跃任务 state.md 字段/章节/时间顺序（底部最新）或索引/归档与新版不一致，切勿留下新旧混用状态：须先经我批准停写窗口并做好备份，再对不兼容的活跃任务资产执行无损迁移（coord.py migrate-layout + 仅增量补齐 v3 字段/章节与时间顺序，绝不删改或捏造时间戳、归属、决策、交接或证据路径；已关闭/归档任务的正文结论须逐字节保留，仅对齐索引与归档指针）。若无法停写或我拒绝迁移，则中止不兼容更新并保持旧版不动。
+完成更新与已批准的任务资产迁移后，必须执行自洽性复检：运行 coord.py check --links --format text（须通过 Check: OK，无结构/Schema/链接错误）与 coord.py status --all --format json。不要运行作业、不要执行清理、不要擅自安装全局 blue-ui，也不要 commit/push。
+请报告已更新、已迁移/对齐、已跳过和存在冲突的项目、所需的重载步骤，并简要说明本次新增的命令、技能或工具。
 全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```
 

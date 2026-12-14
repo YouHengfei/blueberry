@@ -179,9 +179,9 @@ to create, merge or preserve:
 - Confirm regular files (no symlinks), valid Markdown links, canonical coordination root,
   matching lowercase-hyphen skill names/frontmatter, and absence of duplicate routers or
   duplicate skill names across `.agents/`, `.pi/` and global directories.
-- Run `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> snapshot COWORKERS.md`
-  and `snapshot .coworkers/shared/README.md` to verify real-directory ancestry and valid
-  claims-table formatting.
+- Run `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> snapshot COWORKERS.md`,
+  `snapshot .coworkers/shared/README.md`, and `check --links --format text` to verify
+  real-directory ancestry, valid claims-table formatting, and schema/link consistency.
 - Run `git check-ignore -v` to confirm `/.coworkers/` (including `.coworkers/tasks/` and
   `runs/`), `COWORKERS.md`, and local harness copies are ignored while pre-existing
   tracked `.agents/`, `.claude/`, or project files remain unignored. Confirm any edit to
@@ -209,39 +209,76 @@ to create, merge or preserve:
     (clean context without setup noise, and guarantees the newly installed router/skills
     are loaded cleanly).
   - **Full reference:** point to `.coworkers/WORKFLOW.md` (read on demand).
+  - **Optional TUI cockpit (`blue-ui`):** mention `<blueberry-checkout>/bin/blue-ui --install`
+    and `blue-ui --sync` (requires Neovim `>= 0.10`) for multi-task SSH triage and diffs;
+    never modify `~/.local/bin/` or `~/.config/blue/` without explicit user approval.
 
 ## Update procedure
 
-Installed copies change only through this explicit comparison and merge flow:
+Installed copies change only through this explicit comparison, compatibility-audit, and merge flow:
 
-1. **Inspect provenance and layout:** resolve `<blueberry-checkout>` and
+1. **Inspect provenance, layout and task-asset compatibility:** resolve `<blueberry-checkout>` and
    `<target-repository>`, read `COWORKERS.md` setup provenance and inspect installed
-   generic and harness paths (including legacy Pi `.pi/APPEND_SYSTEM.md`, `.pi/skills/`,
-   v2 `.coworkers/state/`, and superseded `local-tests-cleaner` skill directories). If no
-   installation exists or a legacy/v2 live board requires migration first, stop and ask.
-   Never deploy `/task-cleaner` or the v3 router onto an unmigrated board layout.
-2. **Compare and classify:** run `python3 .coworkers/tools/coord.py install-diff --source <blueberry-checkout> --format text`
-   (which uses optional `.coworkers/install-manifest.json` base hashes when present and
-   compares only the marked `AGENTS.md` router block) to classify each installed blueberry
-   asset against source:
+   generic and harness paths (including `.coworkers/tools/{coord.py,coord_lib/}`, legacy
+   Pi `.pi/APPEND_SYSTEM.md`, `.pi/skills/`, v2 `.coworkers/state/`, and superseded
+   `local-tests-cleaner` skill directories). If no installation exists, stop and ask.
+   Before changing any files, run a read-only compatibility audit across all existing task
+   assets using the updated helper from source:
+   `python3 <blueberry-checkout>/toolkit/general/tools/coord.py --root <canonical-root> check --links --format text`
+   to detect legacy layout residue, missing v3 `state.md` fields/sections (`Goal`, `Mode`,
+   `State`, `Stage`, `Workspace`, `Records`, `## Current state`, `## Decisions`,
+   `## Handoffs`), non-bottom-latest chronological ordering, index/archive drift, or broken
+   links.
+2. **Compare and classify:** run `python3 <blueberry-checkout>/toolkit/general/tools/coord.py --root <canonical-root> install-diff --source <blueberry-checkout> --format text`
+   (or `.coworkers/tools/coord.py install-diff` if already modular; uses optional
+   `.coworkers/install-manifest.json` base hashes when present and compares only the marked
+   `AGENTS.md` router block) to classify each installed blueberry asset against source—including
+   detecting missing `.coworkers/tools/coord_lib/` modules on upgrades from single-file `coord.py`:
    - *Identical (`unchanged`):* keep unchanged.
-   - *Clean source update (`upstream_only` — unmodified local copy or marked router block):* propose update.
+   - *Clean source update (`upstream_only` or missing `coord_lib/` modules):* propose update.
    - *Local modifications (`local_only` / `both_modified`), legacy Pi path migration, or `local-tests-cleaner` → `task-cleaner`
      rename:* propose an additive merge (removing superseded `.pi/` or `local-tests-cleaner`
      copies only after approval so nothing loads twice).
-3. **Apply and record:** if upgrading from v2 during an approved paused-writer window,
-   copy updated `.coworkers/tools/`, verify `coord.py migrate-layout --dry-run`,
-   and run `coord.py migrate-layout --apply` (keep existing `local_tests/` paths in place
-   by default unless `--move-local-tests` is explicitly approved). Preserve `COWORKERS.md`
-   index entries, boards/claims, task records and unrelated harness files; update
-   `Setup provenance` with the new source revision and asset list (and optional
-   `.coworkers/install-manifest.json` recording per-file base SHA-256 and `pre_existed`
-   flags for byte-exact uninstall); refresh `.gitignore` / `info/exclude` entries.
-4. **Verify and report:** run the verification checks from [Step 4](#4-verify-and-report)
-   and report applied, skipped and conflicting items with required reload commands (and
-   advise starting a fresh session if the router or skills changed). Skip repeating the
-   full first-time quick-start card; briefly note only newly added commands or skills
-   (for example `/task-cleaner`, `/fork-task`, `solo` mode, or `migrate-layout`).
+   - *Task-asset mismatches (from Step 1):* list every incompatible layout, active board,
+     index/archive discrepancy, or broken link and propose the transfer plan below.
+3. **Apply, transfer incompatible task assets, and record:**
+   - **No mixed-version state:** if Step 1 found incompatible task assets, **do not deploy
+     new rules, tools or `/task-cleaner` onto unaligned active boards** (version mismatches
+     cause evidence omission and wrong judgement). Require an explicit user-approved
+     **paused-writer window** (confirm zero active claims and no running writers) and save a
+     backup before transferring:
+     - *Active tasks:* copy updated `.coworkers/tools/` (`coord.py` + `coord_lib/`), verify
+       `coord.py migrate-layout --dry-run` and run `coord.py migrate-layout --apply` for
+       v2 → v3 upgrades (keep existing `local_tests/` paths in place unless
+       `--move-local-tests` is explicitly approved), then apply **lossless, additive-only**
+       normalization to any active `state.md` missing v3 fields/sections or using legacy
+       newest-first ordering—**never** dropping or fabricating timestamps, attribution,
+       decisions, handoffs, or evidence paths.
+     - *Closed / archived tasks:* preserve historical prose, conclusions and evidence
+       byte-for-byte (never rewrite closed-task bodies); reconcile only structural pointers
+       (`COWORKERS.md` Active Task Index ↔ `.coworkers/tasks/README.md` Closed Task Archive)
+       and report any broken links.
+     - If writers cannot pause or the user declines transferring incompatible task assets,
+       **abort the incompatible update** and keep existing installed assets untouched.
+   - Copy updated generic/harness files (including full `.coworkers/tools/coord_lib/`),
+     preserve `COWORKERS.md` index entries, boards/claims, task records and unrelated harness
+     files; update `Setup provenance` with the new source revision and asset list (and optional
+     `.coworkers/install-manifest.json` recording per-file base SHA-256 and `pre_existed`
+     flags for byte-exact uninstall); refresh `.gitignore` / `info/exclude` entries.
+4. **Mandatory post-transfer recheck and report:** after updating tools and completing any
+   approved task-asset transfer, run all checks from [Step 4](#4-verify-and-report) and
+   mechanically verify cross-task self-consistency under the new version:
+   - `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> check --links --format text`
+     — must report `Check: OK` with zero structural, schema, or link issues across all tasks
+     (surface any remaining advisory warnings, such as compaction or 0 decisions, explicitly).
+   - `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> status --all --format json`
+     — confirm every active and closed task parses cleanly under the upgraded `coord.py` /
+     `blue-ui` schema.
+   Report applied, transferred/normalized, skipped and conflicting items with required reload
+   commands (and advise starting a fresh session if the router or skills changed). Skip
+   repeating the full first-time quick-start card; briefly note only newly added commands,
+   skills or tools (for example `coord_lib/`, `coord.py check`, `/task-cleaner`, `/fork-task`,
+   `solo` mode, `migrate-layout`, or optional `blue-ui`).
 
 ## Uninstall procedure
 
@@ -272,6 +309,29 @@ to the project:
    and any approved `.gitignore` state are intact, and report removed, preserved and
    leftover items plus harness reload steps.
 
+## Optional: Terminal Cockpit (`blue-ui`)
+
+`blue-ui` ([bin/blue-ui](bin/blue-ui)) is an optional, isolated Neovim `0.10+` terminal
+cockpit (`NVIM_APPNAME=blue`) that works across all blueberry-enabled repositories without
+modifying personal `~/.config/nvim` or project `.coworkers/` files.
+
+Because installing `blue-ui` touches user-global paths (`~/.local/bin/blue-ui`,
+`~/.local/share/blue/`, and optional `~/.config/blue/config.toml`), **agents must ask
+explicit user approval** before running these commands (or simply print them for the user):
+
+```bash
+# Prerequisites: Neovim >= 0.10, Python 3.10+, git (tmux >= 3.2 optional)
+<blueberry-checkout>/bin/blue-ui --install   # symlinks ~/.local/bin/blue-ui
+blue-ui --sync                               # deterministic pinned plugin restore
+blue-ui --checkhealth                        # verify nvim, python3, git, tmux
+blue-ui --init-config                        # optional: generate ~/.config/blue/config.toml
+```
+
+Daily use: run `blue-ui` inside any adopting project root (`j/k` navigate, `Enter`/`Space`
+fold/unfold, `1/2/3` or `<Space>1/2/3` switch `[Board]`/`[Files]`/`[Diff]`, `e` edit, `z`
+toggle changed-hunks diff, `?` help, `q` quit). To remove the user-global symlink later, run
+`<blueberry-checkout>/bin/blue-ui --uninstall`.
+
 ## Legacy board migration
 
 Migrating an older single-board or v2 `.coworkers/state/` installation into task-centric
@@ -288,5 +348,7 @@ silent side effect:
    state without losing attribution, constraints, timestamps or evidence paths.
 3. Convert any legacy newest-first history into bottom-latest order once (never fabricate
    timestamps).
-4. Merge updated prompts and `/task-cleaner` together, verify links and `info/exclude`,
+4. Merge updated prompts, `.coworkers/tools/` (`coord.py` + `coord_lib/`) and `/task-cleaner`
+   together, run `coord.py check --links --format text` and `coord.py status --all --format json`
+   (plus `git check-ignore -v`) to verify self-consistency with zero structural/link issues,
    and reload/rebind participating sessions before resuming writers.
