@@ -1398,6 +1398,51 @@ class CoordinationTests(unittest.TestCase):
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertTrue(json.loads(ok.stdout)["ok"])
 
+    def test_install_diff_supports_fallback_routers_and_yaml_frontmatter(self):
+        router_body = (ROOT / "toolkit/general/system-prompts/project.md").read_text(encoding="utf-8").strip() + "\n"
+        router_sha = hashlib.sha256(router_body.encode("utf-8")).hexdigest()
+
+        # Upstream AGENTS.md without blueberry block must NOT be falsely flagged in no-manifest mode.
+        (self.root / "AGENTS.md").write_text("# Upstream project rules only\n", encoding="utf-8")
+        (self.root / ".agents/rules").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/rules/blueberry.md").write_text(
+            "---\ntrigger: always_on\ndescription: router\n---\n\n" + router_body,
+            encoding="utf-8",
+        )
+        (self.root / ".pi").mkdir(parents=True, exist_ok=True)
+        (self.root / ".pi/APPEND_SYSTEM.md").write_text(
+            "# Custom Pi rules\n\n<!-- blueberry:router:start -->\n" + router_body + "<!-- blueberry:router:end -->\n",
+            encoding="utf-8",
+        )
+        (self.root / ".claude/rules").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/rules/blueberry.md").write_text(router_body, encoding="utf-8")
+
+        # No-manifest discovery skips unmarked upstream AGENTS.md and matches all 3 fallback routers cleanly.
+        diff_no_man = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_no_man.returncode, 0, diff_no_man.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(diff_no_man.stdout)["files"]}
+        self.assertNotIn("AGENTS.md", by_path)
+        self.assertEqual(by_path[".agents/rules/blueberry.md"], "unchanged")
+        self.assertEqual(by_path[".pi/APPEND_SYSTEM.md"], "unchanged")
+        self.assertEqual(by_path[".claude/rules/blueberry.md"], "unchanged")
+
+        # Manifest mode with yaml_frontmatter marker_block tracks .agents/rules/blueberry.md accurately.
+        manifest = {
+            "source_revision": "test",
+            "files": {
+                ".agents/rules/blueberry.md": {
+                    "source": "toolkit/general/system-prompts/project.md",
+                    "sha256": router_sha,
+                    "marker_block": "yaml_frontmatter",
+                },
+            },
+        }
+        (self.root / ".coworkers/install-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        diff_man = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_man.returncode, 0, diff_man.stderr)
+        by_path_man = {item["path"]: item["status"] for item in json.loads(diff_man.stdout)["files"]}
+        self.assertEqual(by_path_man[".agents/rules/blueberry.md"], "unchanged")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -462,6 +462,9 @@ class AuditMixin:
 
         default_pairs = [
             ("AGENTS.md", "toolkit/general/system-prompts/project.md", "blueberry:router"),
+            (".agents/rules/blueberry.md", "toolkit/general/system-prompts/project.md", "yaml_frontmatter"),
+            (".pi/APPEND_SYSTEM.md", "toolkit/general/system-prompts/project.md", "blueberry:router"),
+            (".claude/rules/blueberry.md", "toolkit/general/system-prompts/project.md", "blueberry:router"),
             (".coworkers/WORKFLOW.md", "toolkit/general/WORKFLOW.md", None),
             (".coworkers/tools/coord.py", "toolkit/general/tools/coord.py", None),
             (".coworkers/tools/README.md", "toolkit/general/tools/README.md", None),
@@ -473,6 +476,16 @@ class AuditMixin:
             (".claude/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
             (".claude/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
         ]
+
+        def _strip_yaml_frontmatter(text):
+            if text.startswith("---\n"):
+                end_idx = text.find("\n---", 4)
+                if end_idx != -1:
+                    rest = text[end_idx + 4 :]
+                    if rest.startswith("\n"):
+                        rest = rest[1:]
+                    return rest.strip() + "\n"
+            return text.strip() + "\n"
 
         coord_lib_src = src / "toolkit/general/tools/coord_lib"
         coord_lib_pairs = []
@@ -496,8 +509,14 @@ class AuditMixin:
                         entries.append((local_rel, src_rel, None, marker))
         else:
             for local_rel, src_rel, marker in default_pairs:
-                if (self.root / local_rel).exists():
-                    entries.append((local_rel, src_rel, None, marker))
+                cand = self.root / local_rel
+                if not cand.exists():
+                    continue
+                if local_rel in ("AGENTS.md", ".pi/APPEND_SYSTEM.md") and cand.is_file():
+                    raw_txt = cand.read_text(encoding="utf-8", errors="replace")
+                    if _extract_router_block(raw_txt) is None and "# Task-local collaboration" not in raw_txt:
+                        continue
+                entries.append((local_rel, src_rel, None, marker))
             if (self.root / ".coworkers/tools/coord.py").exists():
                 for local_rel, src_rel, marker in coord_lib_pairs:
                     entries.append((local_rel, src_rel, None, marker))
@@ -513,7 +532,7 @@ class AuditMixin:
             up_sha = None
             if up_path is not None and up_path.is_file():
                 up_bytes = up_path.read_bytes()
-                if marker == "blueberry:router":
+                if marker in ("blueberry:router", "yaml_frontmatter"):
                     up_bytes = (up_bytes.decode("utf-8").strip() + "\n").encode("utf-8")
                 up_sha = _hash_bytes(up_bytes)
 
@@ -523,8 +542,19 @@ class AuditMixin:
             local_paths_for_ignore.append(local_rel)
             raw_local = local_path.read_bytes()
             if marker == "blueberry:router":
-                extracted = _extract_router_block(raw_local.decode("utf-8"))
-                local_sha = _hash_bytes(extracted.encode("utf-8")) if extracted is not None else _hash_bytes(raw_local)
+                decoded = raw_local.decode("utf-8")
+                extracted = _extract_router_block(decoded)
+                if extracted is not None:
+                    local_sha = _hash_bytes(extracted.encode("utf-8"))
+                elif local_rel == ".claude/rules/blueberry.md":
+                    local_sha = _hash_bytes((decoded.strip() + "\n").encode("utf-8"))
+                else:
+                    local_sha = _hash_bytes(raw_local)
+            elif marker == "yaml_frontmatter":
+                decoded = raw_local.decode("utf-8")
+                stripped = _strip_yaml_frontmatter(decoded)
+                extracted = _extract_router_block(stripped)
+                local_sha = _hash_bytes((extracted if extracted is not None else stripped).encode("utf-8"))
             else:
                 local_sha = _hash_bytes(raw_local)
 
