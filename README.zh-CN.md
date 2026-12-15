@@ -170,7 +170,7 @@ bind-key B display-popup -E -w 92% -h 90% -d "#{pane_current_path}" "~/.local/bi
 请完整保留项目现有的说明文档、任务板、运行中的作业、资源声明和实验证据，包括 AGENTS.md、CLAUDE.md、.agents/、.pi/ 和 .claude/ 中与 blueberry 无关的其他配置。
 修改已被 Git 跟踪的 AGENTS.md、CLAUDE.md 或 .gitignore、处理冲突、新建任务或迁移旧任务板之前，必须先向我确认。
 仅使用本地文件拷贝（完整拷贝 .coworkers/tools/{coord.py,coord_lib/}），不要创建软链接（symlink）；未经明确批准不要修改全局配置（也不要擅自安装 ~/.local/bin/blue-ui）、不要启动/停止作业、不要执行清理，也不要 commit/push。
-完成后请做完整性校验（含 coord.py snapshot、coord.py check --links --format text 与 git check-ignore -v），报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（建议我新开一个会话开始正式工作）。
+完成后请做完整性校验（含 coord.py snapshot、coord.py check --links --format text、coord.py install-diff --source <blueberry-checkout> --write-manifest 与 git check-ignore -v），报告新增/保留/跳过的条目、所需的重载步骤，并附上一份简短的快速上手指南（建议我新开一个会话开始正式工作）。
 同时请询问我是否为当前用户安装可选的 blue-ui 终端驾驶舱；若我同意，请再询问我偏好的默认启动模式（普通终端或 tmux 弹窗 popup）及可选命令别名（默认 blue-ui，也可用 --name 如 blue），依次执行 --install、--sync、--init-config 与 --checkhealth，并告知全局配置文件 ~/.config/blue/config.toml 的位置（说明可按需自定义，但默认配置对新用户已开箱即用）。
 全程使用简体中文回复（包括确认问题、安装报告和快速上手指南；命令、路径与标识符保留原文）。
 ```
@@ -184,8 +184,8 @@ bind-key B display-popup -E -w 92% -h 90% -d "#{pane_current_path}" "~/.local/bi
 如果源码路径、项目根目录或目标 Harness 缺失或不明确，或当前项目尚未安装 blueberry，先询问我确认。
 更新前先只读审计两类内容：本地已安装资产（coord.py install-diff，含 .coworkers/tools/coord_lib/）以及所有已有任务资产（使用最新版 coord.py check --links --format text 检查）。
 请逐项对比本地已安装文件与最新版源码，给出增量合并方案，完整保留本地定制修改、项目原有规则及其他 Harness 资源（如存在旧版 .pi/APPEND_SYSTEM.md、.pi/skills/ 或 local-tests-cleaner，须经批准后再平滑迁移）。
-若发现任何旧版目录结构、活跃任务 state.md 字段/章节/时间顺序（底部最新）或索引/归档与新版不一致，切勿留下新旧混用状态：须先经我批准停写窗口并做好备份，再对不兼容的活跃任务资产执行无损迁移（coord.py migrate-layout + 仅增量补齐 v3 字段/章节与时间顺序，绝不删改或捏造时间戳、归属、决策、交接或证据路径；已关闭/归档任务的正文结论须逐字节保留，仅对齐索引与归档指针）。若无法停写或我拒绝迁移，则中止不兼容更新并保持旧版不动。
-完成更新与已批准的任务资产迁移后，必须执行自洽性复检：运行 coord.py check --links --format text（须通过 Check: OK，无结构/Schema/链接错误）与 coord.py status --all --format json，并检查 git worktree list 提示是否需要同步刷新活跃 linked worktree 内的本地路由/技能副本。不要运行作业、不要执行清理、未经批准不要安装全局 blue-ui，也不要 commit/push。
+若发现任何旧版目录结构、活跃任务 state.md 字段/章节/时间顺序（底部最新）或索引/归档与新版不一致，切勿留下新旧混用状态：须先经我批准停写窗口并做好备份，再对不兼容的活跃任务资产执行无损迁移（coord.py migrate-layout + 仅增量补齐 v3 字段/章节与时间顺序，绝不删改或捏造时间戳、归属、决策、交接或证据路径；已关闭/归档任务的正文结论须逐字节保留，仅对齐索引与归档指针）。若 coord.py check 提示活跃任务根目录存在历史非标准文件或自定义子目录，请询问我是保持原位还是迁入 tasks/<id>/assets/ 并同步更新文档链接。若无法停写或我拒绝迁移，则中止不兼容更新并保持旧版不动。
+完成更新与已批准的任务资产迁移后，请运行 coord.py install-diff --source <blueberry-checkout> --write-manifest 刷新 .coworkers/install-manifest.json，并必须执行自洽性复检：运行 coord.py check --links --format text（须通过 Check: OK，无结构/Schema/链接错误）与 coord.py status --all --format json，并检查 git worktree list 提示是否需要同步刷新活跃 linked worktree 内的本地路由/技能副本。不要运行作业、不要执行清理、未经批准不要安装全局 blue-ui，也不要 commit/push。
 请报告已更新、已迁移/对齐、已跳过和存在冲突的项目、所需的重载步骤，简要说明本次新增的命令/技能/工具；对于 blue-ui：若已安装，请检查软链目标并询问是否执行 --sync 与 --checkhealth（提示 ~/.config/blue/config.toml 的新增可选项，绝不覆盖我的自定义配置）；若尚未安装，请询问我是否为当前用户安装（若同意，询问普通终端或 tmux popup 默认模式及可选 --name 别名，执行 --install / --sync / --init-config / --checkhealth，并告知 ~/.config/blue/config.toml 位置，说明默认配置对新用户已开箱即用）。
 全程使用简体中文回复（命令、路径与标识符保留原文）。
 ```

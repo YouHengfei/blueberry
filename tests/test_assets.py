@@ -211,6 +211,8 @@ class AssetTests(unittest.TestCase):
                          "status --all --format json",
                          "No mixed-version state",
                          "yaml_frontmatter",
+                         "--write-manifest",
+                         "non-standard task-root items",
                          "Linked worktree check",
                          "Optional `blue-ui` terminal cockpit notice",
                          "Never blanket-ignore `.agents/`, `.pi/` or `.claude/`"):

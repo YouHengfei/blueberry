@@ -180,8 +180,10 @@ to create, merge or preserve:
   matching lowercase-hyphen skill names/frontmatter, and absence of duplicate routers or
   duplicate skill names across `.agents/`, `.pi/` and global directories.
 - Run `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> snapshot COWORKERS.md`,
-  `snapshot .coworkers/shared/README.md`, and `check --links --format text` to verify
-  real-directory ancestry, valid claims-table formatting, and schema/link consistency.
+  `snapshot .coworkers/shared/README.md`, `check --links --format text`, and
+  `install-diff --source <blueberry-checkout> --write-manifest --format text` to verify
+  real-directory ancestry, valid claims-table formatting, schema/link consistency, and to
+  write `.coworkers/install-manifest.json` deterministically for future 3-way updates.
 - Run `git check-ignore -v` to confirm `/.coworkers/` (including `.coworkers/tasks/` and
   `runs/`), `COWORKERS.md`, and local harness copies are ignored while pre-existing
   tracked `.agents/`, `.claude/`, or project files remain unignored. Confirm any edit to
@@ -247,7 +249,10 @@ Installed copies change only through this explicit comparison, compatibility-aud
      rename:* propose an additive merge (removing superseded `.pi/` or `local-tests-cleaner`
      copies only after approval so nothing loads twice).
    - *Task-asset mismatches (from Step 1):* list every incompatible layout, active board,
-     index/archive discrepancy, or broken link and propose the transfer plan below.
+     index/archive discrepancy, or broken link and propose the transfer plan below. Also
+     surface any advisory `non-standard task-root items` warnings on active tasks (legacy
+     durable files at task root such as `rfc.md`/`pr_draft.md` or legacy custom subfolders
+     outside `{stages/, assets/, runs/}`) as an optional `assets/` tidy item.
 3. **Apply, transfer incompatible task assets, and record:**
    - **No mixed-version state:** if Step 1 found incompatible task assets, **do not deploy
      new rules, tools or `/task-cleaner` onto unaligned active boards** (version mismatches
@@ -265,15 +270,24 @@ Installed copies change only through this explicit comparison, compatibility-aud
        byte-for-byte (never rewrite closed-task bodies); reconcile only structural pointers
        (`COWORKERS.md` Active Task Index ↔ `.coworkers/tasks/README.md` Closed Task Archive)
        and report any broken links.
+     - *Legacy durable outputs on active tasks (optional tidy, ask first):* if `coord.py check`
+       reported non-standard task-root files or legacy subfolders on an active task (for
+       example `rfc.md`, `pr_draft.md`, or `article/`), **ask the user** whether to keep
+       them in place (backward-compatible) or move them into `.coworkers/tasks/<id>/assets/`
+       and update live path references in `state.md` (`Plan:` / `Retained artifacts`),
+       `README.md`, and `stages/*.md` (leaving historical `## Handoffs` / `## Decisions`
+       prose untouched). Never relocate files silently or touch closed tasks.
      - If writers cannot pause or the user declines transferring incompatible task assets,
        **abort the incompatible update** and keep existing installed assets untouched.
    - Copy updated generic/harness files (including full `.coworkers/tools/coord_lib/`),
      preserve `COWORKERS.md` index entries, boards/claims, task records and unrelated harness
-     files; update `Setup provenance` with the new source revision and asset list (and optional
-     `.coworkers/install-manifest.json` recording per-file base SHA-256, `pre_existed`
-     flags, and `marker_block`: `"blueberry:router"` for marked `AGENTS.md` /
-     `.pi/APPEND_SYSTEM.md` / `.claude/rules/blueberry.md` or `"yaml_frontmatter"` for
-     `.agents/rules/blueberry.md`); refresh `.gitignore` / `info/exclude` entries.
+     files; update `Setup provenance` with the new source revision and asset list; refresh
+     `.gitignore` / `info/exclude` entries; and run
+     `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> install-diff --source <blueberry-checkout> --write-manifest --format text`
+     to write/refresh `.coworkers/install-manifest.json` (recording per-file upstream base
+     SHA-256, `pre_existed` flags, and `marker_block`: `"blueberry:router"` or
+     `"yaml_frontmatter"`) so future updates get exact 3-way classification
+     (`upstream_only` / `local_only` / `both_modified`).
 4. **Mandatory post-transfer recheck and report:** after updating tools and completing any
    approved task-asset transfer, run all checks from [Step 4](#4-verify-and-report) and
    mechanically verify cross-task self-consistency under the new version:

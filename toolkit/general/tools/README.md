@@ -35,7 +35,7 @@ python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> [--exp
 python3 .coworkers/tools/coord.py compact-task --task <id> [--keep-handoffs 15]
 python3 .coworkers/tools/coord.py close-task --task <id> --by <role/session> --verdict '<summary>' [--disposition '<keep/delete>']
 python3 .coworkers/tools/coord.py check [--task <id>] [--links] [--format text]
-python3 .coworkers/tools/coord.py install-diff --source <blueberry-path> [--format text]
+python3 .coworkers/tools/coord.py install-diff --source <blueberry-path> [--write-manifest] [--format text]
 
 # Low-level snapshot, CAS update, migration, and exclusive claims (--maintenance for closed cleanup)
 python3 .coworkers/tools/coord.py snapshot .coworkers/tasks/<id>/state.md
