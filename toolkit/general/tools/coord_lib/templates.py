@@ -89,6 +89,7 @@ def _render_tasks_index():
         "- `README.md` — human overview, progressive stage validation, and verbatim key deliverable paths\n"
         "- `state.md` — live `coord.py` board: current status, `Next` owner, binding decisions, and newest handoffs\n"
         "- `stages/NN_<slug>.md` — optional stage plan, execution notes, review verdict, and stage deliverables\n"
+        "- `assets/` — optional durable task outputs (drafts, reports, figures, tables), created on demand and protected from `/task-cleaner`\n"
         "- `runs/<run_id>/` — per-run scripts, configs, raw logs, traces, and scratch outputs (cleaned by `/task-cleaner`)\n"
         "- `history.md` — archived older handoffs created on demand by `coord.py compact-task`\n\n"
         "Active tasks are listed in `COWORKERS.md`. Closed tasks are archived below by `coord.py close-task`.\n\n"

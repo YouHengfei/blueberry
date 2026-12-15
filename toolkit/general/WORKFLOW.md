@@ -39,7 +39,7 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
 
 - **Layout:** `COWORKERS.md`, `.coworkers/shared/{README.md,scripts/,baselines/}`,
   `.coworkers/tasks/README.md`,
-  `.coworkers/tasks/<id>/{README.md,state.md,history.md,stages/NN_*.md,runs/<run_id>/}`,
+  `.coworkers/tasks/<id>/{README.md,state.md,history.md,stages/NN_*.md,assets/,runs/<run_id>/}`,
   `.coworkers/.locks/`; ignored via `/.coworkers/`. Never rename IDs or copy plans into `state.md`.
 - **Path parity:** Multi-stage tasks (past `single_stage`) write `stages/NN_*.md` and
   reconcile `tasks/<id>/README.md` at stage boundaries—even when Planner executes

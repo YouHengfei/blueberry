@@ -5,6 +5,7 @@ Each task directory `.coworkers/tasks/<task_id>/` keeps its operational and dura
 - `README.md` — human overview, progressive stage validation, and verbatim key deliverable paths
 - `state.md` — live `coord.py` board: current status, `Next` owner, binding decisions, and newest handoffs
 - `stages/NN_<slug>.md` — optional stage plan, execution notes, review verdict, and stage deliverables
+- `assets/` — optional durable task outputs (drafts, reports, figures, tables), created on demand and protected from `/task-cleaner`
 - `runs/<run_id>/` — per-run scripts, configs, raw logs, traces, and scratch outputs (cleaned by `/task-cleaner`)
 - `history.md` — archived older handoffs created on demand by `coord.py compact-task`
 

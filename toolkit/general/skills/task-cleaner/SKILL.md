@@ -44,7 +44,7 @@ over an unmigrated board workflow.
   Registries are never FIFO (~15 useful rows via consolidation/approved retirement).
 - Delete only inside the selected real `.coworkers/tasks/<task_id>/runs/` scope (or user-confirmed
   legacy `local_tests/<task_id>/`); no symlinks or mount crossings.
-- Never delete `state.md`, `README.md`, `stages/`, `history.md`, `.coworkers/shared/`, other
+- Never delete `state.md`, `README.md`, `stages/`, `assets/`, `history.md`, `.coworkers/shared/`, other
   tasks, `.coworkers/.locks/`, or stop others' jobs/steal claims. Project-wide board compaction
   needs owners' agreement.
 - Report removed/retained counts, freed space only if measured, deferred items, and any

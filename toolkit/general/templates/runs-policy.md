@@ -18,5 +18,5 @@ datasets live in `.coworkers/shared/{scripts,baselines}/` and are registered in
   anything outside `tasks/<id>/runs/`. Retention limits never trigger deletion.
 - **Safety & Git:** Task-scoped by default; project-wide only on separate explicit request.
   Never follow symlinks, cross mounts, kill jobs, or delete `state.md`, `README.md`, `stages/`,
-  `history.md` or `.locks/`. Covered by `/.coworkers/` in `.gitignore` or `info/exclude`;
+  `assets/`, `history.md` or `.locks/`. Covered by `/.coworkers/` in `.gitignore` or `info/exclude`;
   registries append at bottom and are never FIFO.
