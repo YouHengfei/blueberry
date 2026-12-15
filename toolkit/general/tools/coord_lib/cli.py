@@ -124,6 +124,8 @@ def main(argv=None, store_cls=None):
     p_idiff = commands.add_parser("install-diff")
     p_idiff.add_argument("--source", required=True, help="path to Blueberry toolkit source checkout")
     p_idiff.add_argument("--manifest", default=".coworkers/install-manifest.json", help="optional base install manifest path")
+    p_idiff.add_argument("--write-manifest", action="store_true",
+                         help="atomically write/refresh install-manifest.json from installed managed files")
     p_idiff.add_argument("--format", choices=("json", "text"), default="json")
     args = parser.parse_args(argv)
     try:
@@ -171,7 +173,7 @@ def main(argv=None, store_cls=None):
                 print(json.dumps(result, ensure_ascii=False))
             return 0 if result["ok"] else 2
         elif args.command == "install-diff":
-            result = store.install_diff(args.source, manifest_rel=args.manifest)
+            result = store.install_diff(args.source, manifest_rel=args.manifest, write_manifest=args.write_manifest)
             if args.format == "text":
                 print(format_install_diff_text(result))
                 return 0

@@ -80,6 +80,8 @@ def format_check_text(data):
 
 def format_install_diff_text(data):
     lines = [f"Install diff: root={data['root']} source={data['source']} manifest={'yes' if data['manifest_found'] else 'no'}"]
+    if data.get("manifest_written"):
+        lines.append(f"Manifest written: {data.get('manifest_path', '.coworkers/install-manifest.json')}")
     for item in data["files"]:
         lines.append(f"  - {item['path']}: {item['status']}")
     if data["unignored_local_assets"]:

@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 
 from .claims import parse_claims
 from .errors import (
@@ -317,6 +319,25 @@ class AuditMixin:
                 if drift_warn:
                     warnings.append(drift_warn)
 
+                task_dir = self.root / f".coworkers/tasks/{tid}"
+                if task_dir.is_dir() and not task_dir.is_symlink():
+                    extra_items = []
+                    for entry in sorted(task_dir.iterdir(), key=lambda p: p.name):
+                        name = entry.name
+                        if name.startswith(".") or name == "__pycache__":
+                            continue
+                        if entry.is_dir() and not entry.is_symlink():
+                            if name not in ("stages", "assets", "runs"):
+                                extra_items.append(f"{name}/")
+                        elif entry.is_file() and not entry.is_symlink():
+                            if name not in ("README.md", "state.md", "history.md"):
+                                extra_items.append(name)
+                    if extra_items:
+                        warnings.append(
+                            f"{tid}: non-standard task-root items ({', '.join(extra_items)}); "
+                            f"consider moving durable outputs into .coworkers/tasks/{tid}/assets/ and updating links"
+                        )
+
             if check_links:
                 link_issues.extend(self._check_task_links(tid))
 
@@ -447,8 +468,12 @@ class AuditMixin:
                     problems.append(f"{rel_doc}: broken local link '{target}'")
         return problems
 
-    def install_diff(self, source_root, manifest_rel=".coworkers/install-manifest.json"):
-        """Read-only 3-way drift audit comparing installed assets, optional base manifest, and Blueberry source."""
+    def install_diff(self, source_root, manifest_rel=".coworkers/install-manifest.json", write_manifest=False):
+        """Read-only 3-way drift audit comparing installed assets, optional base manifest, and Blueberry source.
+
+        When write_manifest=True, atomically writes/refreshes manifest_rel (inside .coworkers/)
+        using the upstream SHA-256 of currently installed managed files as the 3-way merge base.
+        """
         src = Path(source_root).expanduser().resolve()
         if not src.is_dir():
             raise CoordinationError(f"source directory not found: {source_root}")
@@ -487,6 +512,49 @@ class AuditMixin:
                     return rest.strip() + "\n"
             return text.strip() + "\n"
 
+        def _hash_bytes(data):
+            return hashlib.sha256(data).hexdigest()
+
+        def _has_preexisting_router_context(text):
+            start_tag = "<!-- blueberry:router:start -->"
+            end_tag = "<!-- blueberry:router:end -->"
+            s_idx = text.find(start_tag)
+            e_idx = text.find(end_tag)
+            if s_idx != -1 and e_idx != -1 and e_idx > s_idx:
+                outside = (text[:s_idx] + text[e_idx + len(end_tag) :]).strip()
+                return bool(outside)
+            return False
+
+        def _compute_shas(local_rel, src_rel, marker):
+            local_path = self.root / local_rel
+            up_path = (src / src_rel) if src_rel else None
+            up_sha = None
+            if up_path is not None and up_path.is_file():
+                up_bytes = up_path.read_bytes()
+                if marker in ("blueberry:router", "yaml_frontmatter"):
+                    up_bytes = (up_bytes.decode("utf-8").strip() + "\n").encode("utf-8")
+                up_sha = _hash_bytes(up_bytes)
+            if not local_path.exists():
+                return None, up_sha
+            raw_local = local_path.read_bytes()
+            if marker == "blueberry:router":
+                decoded = raw_local.decode("utf-8")
+                extracted = _extract_router_block(decoded)
+                if extracted is not None:
+                    local_sha = _hash_bytes(extracted.encode("utf-8"))
+                elif local_rel == ".claude/rules/blueberry.md":
+                    local_sha = _hash_bytes((decoded.strip() + "\n").encode("utf-8"))
+                else:
+                    local_sha = _hash_bytes(raw_local)
+            elif marker == "yaml_frontmatter":
+                decoded = raw_local.decode("utf-8")
+                stripped = _strip_yaml_frontmatter(decoded)
+                extracted = _extract_router_block(stripped)
+                local_sha = _hash_bytes((extracted if extracted is not None else stripped).encode("utf-8"))
+            else:
+                local_sha = _hash_bytes(raw_local)
+            return local_sha, up_sha
+
         coord_lib_src = src / "toolkit/general/tools/coord_lib"
         coord_lib_pairs = []
         if coord_lib_src.is_dir() and not coord_lib_src.is_symlink():
@@ -497,6 +565,82 @@ class AuditMixin:
                         f"toolkit/general/tools/coord_lib/{mod.name}",
                         None,
                     ))
+
+        manifest_written = False
+        if write_manifest:
+            rel_parts = Path(manifest_rel).parts
+            if Path(manifest_rel).is_absolute() or not rel_parts or rel_parts[0] != ".coworkers" or any(p in (".", "..") for p in rel_parts):
+                raise CoordinationError("manifest path for --write-manifest must be a safe relative path under .coworkers/")
+            dest_manifest = self.safe_path(manifest_rel, create_parents=True)
+            prev_files = manifest.get("files", {}) if (manifest is not None and isinstance(manifest.get("files"), dict)) else {}
+
+            discovered = {}
+            for local_rel, src_rel, marker in (*default_pairs, *coord_lib_pairs):
+                cand = self.root / local_rel
+                if not cand.exists() or cand.is_symlink() or not cand.is_file():
+                    continue
+                if local_rel in ("AGENTS.md", ".pi/APPEND_SYSTEM.md"):
+                    raw_txt = cand.read_text(encoding="utf-8", errors="replace")
+                    if _extract_router_block(raw_txt) is None and "# Task-local collaboration" not in raw_txt:
+                        continue
+                discovered[local_rel] = (src_rel, marker)
+            for local_rel, meta in prev_files.items():
+                if local_rel in discovered or not isinstance(meta, dict):
+                    continue
+                cand = self.root / local_rel
+                if cand.exists() and not cand.is_symlink() and cand.is_file():
+                    discovered[local_rel] = (meta.get("source"), meta.get("marker_block"))
+
+            new_files = {}
+            for local_rel in sorted(discovered):
+                src_rel, marker = discovered[local_rel]
+                local_sha, up_sha = _compute_shas(local_rel, src_rel, marker)
+                base_sha = up_sha if up_sha is not None else local_sha
+                prev_meta = prev_files.get(local_rel) if isinstance(prev_files.get(local_rel), dict) else {}
+                if "pre_existed" in prev_meta:
+                    pre_existed = bool(prev_meta["pre_existed"])
+                elif local_rel in ("AGENTS.md", ".pi/APPEND_SYSTEM.md"):
+                    pre_existed = _has_preexisting_router_context((self.root / local_rel).read_text(encoding="utf-8", errors="replace"))
+                else:
+                    pre_existed = False
+                entry_meta = {"source": src_rel, "sha256": base_sha, "pre_existed": pre_existed}
+                if marker:
+                    entry_meta["marker_block"] = marker
+                new_files[local_rel] = entry_meta
+
+            src_rev = None
+            if (src / ".git").exists():
+                rev_proc = subprocess.run(
+                    ["git", "-C", str(src), "rev-parse", "HEAD"],
+                    capture_output=True, text=True, timeout=3, check=False,
+                )
+                if rev_proc.returncode == 0 and rev_proc.stdout.strip():
+                    src_rev = rev_proc.stdout.strip()
+
+            manifest = {
+                "schema_version": 1,
+                "source_root": str(src),
+                "source_revision": src_rev,
+                "files": new_files,
+            }
+            payload = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", dir=dest_manifest.parent)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp_name, dest_manifest)
+                dir_fd = os.open(dest_manifest.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
+            finally:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+            manifest_written = True
 
         entries = []
         if manifest is not None and isinstance(manifest.get("files"), dict):
@@ -521,42 +665,14 @@ class AuditMixin:
                 for local_rel, src_rel, marker in coord_lib_pairs:
                     entries.append((local_rel, src_rel, None, marker))
 
-        def _hash_bytes(data):
-            return hashlib.sha256(data).hexdigest()
-
         results = []
         local_paths_for_ignore = []
         for local_rel, src_rel, base_sha, marker in entries:
-            local_path = self.root / local_rel
-            up_path = (src / src_rel) if src_rel else None
-            up_sha = None
-            if up_path is not None and up_path.is_file():
-                up_bytes = up_path.read_bytes()
-                if marker in ("blueberry:router", "yaml_frontmatter"):
-                    up_bytes = (up_bytes.decode("utf-8").strip() + "\n").encode("utf-8")
-                up_sha = _hash_bytes(up_bytes)
-
-            if not local_path.exists():
+            local_sha, up_sha = _compute_shas(local_rel, src_rel, marker)
+            if local_sha is None:
                 results.append({"path": local_rel, "source": src_rel, "status": "missing_local", "base_sha256": base_sha, "upstream_sha256": up_sha})
                 continue
             local_paths_for_ignore.append(local_rel)
-            raw_local = local_path.read_bytes()
-            if marker == "blueberry:router":
-                decoded = raw_local.decode("utf-8")
-                extracted = _extract_router_block(decoded)
-                if extracted is not None:
-                    local_sha = _hash_bytes(extracted.encode("utf-8"))
-                elif local_rel == ".claude/rules/blueberry.md":
-                    local_sha = _hash_bytes((decoded.strip() + "\n").encode("utf-8"))
-                else:
-                    local_sha = _hash_bytes(raw_local)
-            elif marker == "yaml_frontmatter":
-                decoded = raw_local.decode("utf-8")
-                stripped = _strip_yaml_frontmatter(decoded)
-                extracted = _extract_router_block(stripped)
-                local_sha = _hash_bytes((extracted if extracted is not None else stripped).encode("utf-8"))
-            else:
-                local_sha = _hash_bytes(raw_local)
 
             if base_sha is None:
                 status = "unchanged" if (up_sha is not None and local_sha == up_sha) else "unmanaged_no_base"
@@ -594,10 +710,14 @@ class AuditMixin:
                 if proc.returncode != 0:
                     unignored.append(rel)
 
-        return {
+        out = {
             "root": str(self.root),
             "source": str(src),
             "manifest_found": manifest is not None,
             "files": results,
             "unignored_local_assets": unignored,
         }
+        if manifest_written:
+            out["manifest_written"] = True
+            out["manifest_path"] = manifest_rel
+        return out

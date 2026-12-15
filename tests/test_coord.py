@@ -1443,6 +1443,101 @@ class CoordinationTests(unittest.TestCase):
         by_path_man = {item["path"]: item["status"] for item in json.loads(diff_man.stdout)["files"]}
         self.assertEqual(by_path_man[".agents/rules/blueberry.md"], "unchanged")
 
+    def test_check_warns_nonstandard_task_root_items_on_active_tasks_only(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+
+        self.store.init_task("legacy_files", "Task with loose root files", "planner/p1")
+        tdir = self.root / ".coworkers/tasks/legacy_files"
+        (tdir / "rfc.md").write_text("# RFC\n", encoding="utf-8")
+        (tdir / "article").mkdir()
+        (tdir / "article/post.md").write_text("# Post\n", encoding="utf-8")
+        (tdir / "assets").mkdir()
+        (tdir / "assets/keep.md").write_text("# Keep\n", encoding="utf-8")
+        (tdir / "history.md").write_text("# History\n", encoding="utf-8")
+        (tdir / ".DS_Store").write_text("ignore\n", encoding="utf-8")
+
+        chk = self.cli("check", "--task", "legacy_files")
+        self.assertEqual(chk.returncode, 0, chk.stderr)
+        payload = json.loads(chk.stdout)
+        self.assertTrue(payload["ok"])
+        matching = [w for w in payload["warnings"] if "non-standard task-root items" in w]
+        self.assertEqual(len(matching), 1, payload["warnings"])
+        self.assertIn("article/", matching[0])
+        self.assertIn("rfc.md", matching[0])
+        self.assertIn(".coworkers/tasks/legacy_files/assets/", matching[0])
+        self.assertNotIn("assets/", matching[0].split("(")[1].split(")")[0])
+        self.assertNotIn("history.md", matching[0])
+        self.assertNotIn(".DS_Store", matching[0])
+
+        # Closed tasks preserve legacy layout without warnings.
+        self.store.close_task("legacy_files", "planner/p1", "Done")
+        chk_closed = self.cli("check", "--task", "legacy_files")
+        self.assertEqual(chk_closed.returncode, 0, chk_closed.stderr)
+        closed_warns = json.loads(chk_closed.stdout)["warnings"]
+        self.assertFalse(any("non-standard task-root items" in w for w in closed_warns), closed_warns)
+
+    def test_install_diff_write_manifest_records_3way_base_and_guards_path(self):
+        src = self.root / "upstream_bb"
+        (src / "toolkit/general/system-prompts").mkdir(parents=True)
+        (src / "toolkit/general/tools/coord_lib").mkdir(parents=True)
+        (src / "toolkit/general/skills/fork-task").mkdir(parents=True)
+        (src / "toolkit/general/system-prompts/project.md").write_text("router v1\n", encoding="utf-8")
+        (src / "toolkit/general/tools/coord.py").write_text("# coord v1\n", encoding="utf-8")
+        (src / "toolkit/general/tools/coord_lib/__init__.py").write_text("# lib v1\n", encoding="utf-8")
+        (src / "toolkit/general/skills/fork-task/SKILL.md").write_text("fork v1\n", encoding="utf-8")
+
+        # Install locally: AGENTS.md has custom top prose (pre_existed=True), coord.py matches upstream,
+        # fork-task/SKILL.md has a local customization kept on top of upstream v1.
+        (self.root / "AGENTS.md").write_text(
+            "# Project Rules\n\n<!-- blueberry:router:start -->\nrouter v1\n<!-- blueberry:router:end -->\n",
+            encoding="utf-8",
+        )
+        (self.root / ".coworkers/tools/coord_lib").mkdir(parents=True, exist_ok=True)
+        (self.root / ".coworkers/tools/coord.py").write_text("# coord v1\n", encoding="utf-8")
+        (self.root / ".coworkers/tools/coord_lib/__init__.py").write_text("# lib v1\n", encoding="utf-8")
+        (self.root / ".agents/skills/fork-task").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/skills/fork-task/SKILL.md").write_text("fork v1 + local note\n", encoding="utf-8")
+
+        # Reject unsafe manifest path outside .coworkers/.
+        bad = self.cli("install-diff", "--source", str(src), "--manifest", "escape.json", "--write-manifest")
+        self.assertEqual(bad.returncode, 2)
+
+        # Write manifest deterministically.
+        res = self.cli("install-diff", "--source", str(src), "--write-manifest")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertTrue(data["manifest_found"])
+        self.assertTrue(data["manifest_written"])
+        manifest_file = self.root / ".coworkers/install-manifest.json"
+        self.assertTrue(manifest_file.is_file())
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema_version"], 1)
+        self.assertTrue(manifest["files"]["AGENTS.md"]["pre_existed"])
+        self.assertEqual(manifest["files"]["AGENTS.md"]["marker_block"], "blueberry:router")
+        self.assertFalse(manifest["files"][".coworkers/tools/coord.py"]["pre_existed"])
+        self.assertIn(".coworkers/tools/coord_lib/__init__.py", manifest["files"])
+
+        # Base hash is upstream v1, so locally customized skill reports local_only (not unchanged).
+        by_path = {item["path"]: item["status"] for item in data["files"]}
+        self.assertEqual(by_path["AGENTS.md"], "unchanged")
+        self.assertEqual(by_path[".coworkers/tools/coord.py"], "unchanged")
+        self.assertEqual(by_path[".agents/skills/fork-task/SKILL.md"], "local_only")
+
+        # Advance upstream: clean files become upstream_only; customized skill becomes both_modified.
+        (src / "toolkit/general/tools/coord.py").write_text("# coord v2\n", encoding="utf-8")
+        (src / "toolkit/general/skills/fork-task/SKILL.md").write_text("fork v2\n", encoding="utf-8")
+        res2 = self.cli("install-diff", "--source", str(src))
+        self.assertEqual(res2.returncode, 0, res2.stderr)
+        by_path2 = {item["path"]: item["status"] for item in json.loads(res2.stdout)["files"]}
+        self.assertEqual(by_path2[".coworkers/tools/coord.py"], "upstream_only")
+        self.assertEqual(by_path2[".agents/skills/fork-task/SKILL.md"], "both_modified")
+
+        # Text formatter mentions manifest written when --write-manifest is passed.
+        txt = self.cli("install-diff", "--source", str(src), "--write-manifest", "--format", "text")
+        self.assertEqual(txt.returncode, 0, txt.stderr)
+        self.assertIn("Manifest written: .coworkers/install-manifest.json", txt.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
