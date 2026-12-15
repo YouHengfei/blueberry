@@ -209,9 +209,16 @@ to create, merge or preserve:
     (clean context without setup noise, and guarantees the newly installed router/skills
     are loaded cleanly).
   - **Full reference:** point to `.coworkers/WORKFLOW.md` (read on demand).
-  - **Optional TUI cockpit (`blue-ui`):** mention `<blueberry-checkout>/bin/blue-ui --install`
-    and `blue-ui --sync` (requires Neovim `>= 0.10`) for multi-task SSH triage and diffs;
-    never modify `~/.local/bin/` or `~/.config/blue/` without explicit user approval.
+  - **Optional TUI cockpit (`blue-ui`):** explicitly **ask the user** whether they want to
+    install `blue-ui` for the current user (requires Neovim `>= 0.10`; never modify
+    `~/.local/bin/` or `~/.config/blue/` without explicit approval). If they say yes, also
+    ask their preferred default launch mode (**plain terminal** `popup = false`, default, or
+    **`tmux >= 3.2` popup** `popup = true`) and optional command name (default `blue-ui`, or
+    a short alias such as `blue` via `--name blue`), then run `<blueberry-checkout>/bin/blue-ui --install`
+    (with `--name <cmd>` if customized), `--sync`, `--init-config` (passing `--popup` / `--name <cmd>`
+    as chosen), and `--checkhealth`. Afterward, inform the user that their global config
+    lives at `~/.config/blue/config.toml` where they can customize launch/UI/diff/keymaps
+    anytime, while the out-of-the-box defaults are already tuned for new users.
 
 ## Update procedure
 
@@ -279,11 +286,23 @@ Installed copies change only through this explicit comparison, compatibility-aud
    - **Linked worktree check:** inspect `git -C <target-repository> worktree list`; if any
      active linked worktrees exist, remind the user (and offer on approval) to refresh
      untracked local router/skill copies inside those worktrees as well.
-   - **Optional `blue-ui` terminal cockpit notice:** if `blue-ui` is newly available since
-     the previous installed revision or not yet installed on `PATH`, include the optional
-     user-global setup commands (`<blueberry-checkout>/bin/blue-ui --install`,
-     `blue-ui --sync`, `blue-ui --checkhealth`) in the final report—never running them
-     automatically without explicit user approval.
+   - **Optional `blue-ui` terminal cockpit notice (install or update):**
+     - *If `blue-ui` (or the user's configured `launch.command`) is already installed on `PATH`:*
+       check its symlink target against `<blueberry-checkout>/bin/blue-ui` and note that
+       `git pull` updates the launcher and Lua modules automatically, while pinned plugins
+       (`nvim/lazy-lock.json`) need `--sync`. Ask explicit user approval before running
+       user-global commands to repair the symlink (if moved), run `<cmd> --sync` and
+       `<cmd> --checkhealth`, and note any newly added optional keys in
+       `~/.config/blue/config.toml` (never overwriting user edits).
+     - *If `blue-ui` is newly available or not yet installed on `PATH`:* explicitly **ask the
+       user** whether to install `blue-ui` for the current user (never running user-global
+       installs without explicit approval). If approved, ask their preferred default launch
+       mode (**plain terminal** `popup = false` vs. **`tmux >= 3.2` popup** `popup = true`)
+       and optional command name (default `blue-ui`, or a short alias like `blue` via
+       `--name <cmd>`), run `<blueberry-checkout>/bin/blue-ui --install`, `--sync`,
+       `--init-config`, and `--checkhealth`, then point them to `~/.config/blue/config.toml`
+       (noting they can customize it anytime, while the defaults already work great out of
+       the box for new users). If declined or deferred, print the optional commands for later.
    Report applied, transferred/normalized, skipped and conflicting items with required reload
    commands (and advise starting a fresh session if the router or skills changed). Skip
    repeating the full first-time quick-start card; briefly note only newly added commands,
@@ -331,16 +350,25 @@ explicit user approval** before running these commands (or simply print them for
 
 ```bash
 # Prerequisites: Neovim >= 0.10, Python 3.10+, git (tmux >= 3.2 optional)
-<blueberry-checkout>/bin/blue-ui --install   # symlinks ~/.local/bin/blue-ui
-blue-ui --sync                               # deterministic pinned plugin restore
-blue-ui --checkhealth                        # verify nvim, python3, git, tmux
-blue-ui --init-config                        # optional: generate ~/.config/blue/config.toml
+<blueberry-checkout>/bin/blue-ui --install               # symlinks ~/.local/bin/blue-ui (add --name blue for a short command)
+blue-ui --sync                                           # deterministic pinned plugin restore
+blue-ui --init-config                                    # generate ~/.config/blue/config.toml (supports --popup, --name <cmd>)
+blue-ui --checkhealth                                    # verify nvim, python3, git, tmux
 ```
 
-Daily use: run `blue-ui` inside any adopting project root (`j/k` navigate, `Enter`/`Space`
-fold/unfold, `1/2/3` or `<Space>1/2/3` switch `[Board]`/`[Files]`/`[Diff]`, `e` edit, `z`
-toggle changed-hunks diff, `?` help, `q` quit). To remove the user-global symlink later, run
-`<blueberry-checkout>/bin/blue-ui --uninstall`.
+When an agent installs `blue-ui` with user approval, it asks whether the user prefers plain
+terminal (`popup = false`) or `tmux` popup (`popup = true`) by default and whether to keep
+`blue-ui` or install a custom command name (e.g., `--name blue`, guarded against shadowing
+existing `PATH` binaries), runs `--init-config` accordingly, and informs the user that
+`~/.config/blue/config.toml` is available for future customization (while the default
+settings are already ergonomic for new users).
+
+Daily use: run `blue-ui` (or your chosen `--name` command) inside any adopting project root
+(`j/k` navigate, `Enter`/`Space` fold/unfold, `1/2/3` or `<Space>1/2/3` switch
+`[Board]`/`[Files]`/`[Diff]`, `e` edit; in `[Diff]`, `Enter` opens full-width diff and closes
+left panel, `Tab` re-opens left panel, `w` toggles synced line wrapping, `z` toggles
+changed-hunks diff; `?` help, `q` quit). To remove the user-global symlink later, run
+`<blueberry-checkout>/bin/blue-ui --uninstall` (pass `--name <cmd>` if customized).
 
 ## Legacy board migration
 

@@ -98,6 +98,7 @@ COWORKERS.md                         # Small project entry point & Active Task I
       state.md                       # Live coord.py board: status, Next, decisions, handoffs
       history.md                     # Created on demand by compact-task (>15 handoffs)
       stages/NN_short_description.md # Optional stage plan, findings, review & deliverables
+      assets/                        # Optional durable task outputs (drafts, reports, figures; on demand)
       runs/<run_id>/                 # Per-run scripts, raw logs, traces & scratch outputs
   tools/{coord.py,coord_lib/,README.md} # Local standard-library coordination & migration helper
   .locks/                            # Hidden persistent helper flock files
@@ -214,7 +215,7 @@ keymaps can be customized in `~/.config/blue/config.toml`:
 | `f` / `F` (in left rail) | Fuzzy file finder (`mini.pick`) / Live grep inside the active task workspace |
 | `e` / `<Ctrl-s>` / `<Esc>` | Enter `[EDIT]` mode on editable files (`stages/`, code); save & return to `[VIEW]`; back to rail |
 | `l` / `d` / `g` / `H` | Toggle bottom `runs/*.log` auto-tail split; open smart `[Diff]` (`g` scope, `H` history) |
-| `z` / `]c` / `[c` / `v` (Diffview) | Toggle changed-hunks vs full file; jump next/prev hunk; toggle single-pane/side-by-side |
+| `z` / `w` / `]c` / `[c` / `v` (Diffview) | Toggle changed-hunks vs full file; toggle synced line wrap; jump next/prev hunk; toggle single-pane/side-by-side |
 | `h` / `D` / `S` / `p` | Floating Markdown `handoff`, `decide`, `set-state`, or copy pickup prompt (OSC 52) |
 | `c` / `C` / `?` / `q` | Toggle `Closed` tasks, `CLAIMS`, keymap help, or quit cockpit |
 
@@ -241,8 +242,9 @@ If the source, current project root, or target harness is missing or ambiguous, 
 Preserve existing instructions, boards, running work, reservations and evidence,
 including unrelated harness resources in AGENTS.md, CLAUDE.md, .agents/, .pi/ and .claude/.
 Ask before editing a Git-tracked AGENTS.md, CLAUDE.md or .gitignore, resolving conflicts, creating tasks or migrating.
-Use local copies (including full .coworkers/tools/{coord.py,coord_lib/}), not symlinks. Do not change global settings (or ~/.local/bin/blue-ui), run workloads/cleanup, or commit/push.
-Validate (including coord.py snapshot, coord.py check --links --format text, and git check-ignore -v), report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide (with optional blue-ui setup commands).
+Use local copies (including full .coworkers/tools/{coord.py,coord_lib/}), not symlinks. Do not change global settings (or install ~/.local/bin/blue-ui without my approval), run workloads/cleanup, or commit/push.
+Validate (including coord.py snapshot, coord.py check --links --format text, and git check-ignore -v), report created/preserved/skipped items, explain reload requirements, and include a short quick-start guide.
+Also ask whether I want to install the optional blue-ui terminal cockpit for my current user; if I agree, ask my preferred default launch mode (plain terminal vs. tmux popup) and optional command name (default blue-ui, or e.g. blue via --name), run --install, --sync, --init-config and --checkhealth, and point out ~/.config/blue/config.toml (noting defaults work great out of the box for new users).
 ```
 
 ## Update an installation
@@ -259,8 +261,8 @@ Compare each installed asset with the source; propose an additive merge that pre
 local modifications, unrelated instructions and other harness resources (including
 clean migration from legacy .pi/APPEND_SYSTEM.md, .pi/skills/, or local-tests-cleaner copies after approval).
 If any existing task layout, active state.md schema/chronological order, or index/archive entry mismatches the latest version, do NOT leave a mixed-version installation: require my approval for a paused-writer window + backup, then transfer incompatible active task assets losslessly (coord.py migrate-layout + additive v3 field/section/bottom-latest normalization without dropping or fabricating timestamps, attribution, or evidence paths; keep closed/archived task prose byte-for-byte intact and reconcile index/archive pointers only). If writers cannot pause or transfer is declined, abort and keep the old version untouched.
-After applying updates and any approved transfer, you MUST run coord.py check --links --format text (must pass Check: OK with zero structural/schema/link issues) and coord.py status --all --format json to verify self-consistency. Check git worktree list and note if any active linked worktrees also need local router/skill refreshes. Do not run workloads, cleanup, global blue-ui installs, or commit/push.
-Report applied, transferred, skipped and conflicting changes with required reload steps, and if blue-ui is newly available or not yet installed, include its optional setup commands (--install / --sync) without running them automatically.
+After applying updates and any approved transfer, you MUST run coord.py check --links --format text (must pass Check: OK with zero structural/schema/link issues) and coord.py status --all --format json to verify self-consistency. Check git worktree list and note if any active linked worktrees also need local router/skill refreshes. Do not run workloads, cleanup, global blue-ui installs without approval, or commit/push.
+Report applied, transferred, skipped and conflicting changes with required reload steps. For blue-ui: if already installed, check its symlink target and ask whether to run --sync / --checkhealth (and note any new optional keys in ~/.config/blue/config.toml without overwriting my edits); if not yet installed, ask whether I want to install it for my current user (and if approved, ask plain terminal vs. tmux popup default and optional --name command, run --install / --sync / --init-config / --checkhealth, and point out ~/.config/blue/config.toml while noting the defaults are already great for new users).
 ```
 
 ## Uninstall
