@@ -25,11 +25,12 @@ Options:
   --no-plugins         Force pure-Lua offline core mode (sets BLUE_NO_PLUGINS=1)
   --ascii              Use plain ASCII indicators (sets BLUE_ASCII=1)
   --icons <mode>       Icon preset: unicode (default) | nerd | ascii
-  --install            Symlink blue-ui into --prefix (default: ~/.local/bin)
-  --uninstall          Remove blue-ui symlink from --prefix (default: ~/.local/bin)
+  --install            Symlink launcher into --prefix (default: ~/.local/bin/<command>)
+  --uninstall          Remove launcher symlink from --prefix (default: ~/.local/bin/<command>)
+  --name <cmd>         Custom command name for --install/--uninstall/--init-config (default: blue-ui; e.g. blue)
   --prefix <dir>       Target bin directory for --install / --uninstall (default: ~/.local/bin)
   --init-config        Write a commented ~/.config/blue/config.toml template (use --force to overwrite)
-  --force              Overwrite existing config file when used with --init-config
+  --force              Overwrite existing config or bypass --name PATH collision check
   --checkhealth        Run :checkhealth blue diagnostics
   -h, --help           Show this help message
 EOF
@@ -51,6 +52,7 @@ DO_INSTALL=0
 DO_UNINSTALL=0
 DO_INIT_CONFIG=0
 FORCE_OVERWRITE=0
+CMD_NAME="blue-ui"
 INSTALL_PREFIX="${HOME}/.local/bin"
 EXTRA_ARGS=()
 
@@ -76,6 +78,7 @@ load_launch_config() {
         val="${BASH_REMATCH[1]}"
       fi
       case "$key" in
+        command) [[ -n "$val" ]] && CMD_NAME="$val" ;;
         popup) [[ "$val" == "true" ]] && USE_POPUP=1 || USE_POPUP=0 ;;
         popup_width) [[ -n "$val" ]] && POPUP_WIDTH="$val" ;;
         popup_height) [[ -n "$val" ]] && POPUP_HEIGHT="$val" ;;
@@ -152,6 +155,11 @@ while (($# > 0)); do
       INSTALL_PREFIX="$2"
       shift 2
       ;;
+    --name)
+      [[ $# -ge 2 ]] || { echo "blue-ui: --name requires a command name" >&2; exit 2; }
+      CMD_NAME="$2"
+      shift 2
+      ;;
     --init-config)
       DO_INIT_CONFIG=1
       shift
@@ -180,14 +188,41 @@ while (($# > 0)); do
   esac
 done
 
+validate_cmd_name() {
+  if [[ ! "$CMD_NAME" =~ ^[A-Za-z][A-Za-z0-9._-]{0,31}$ ]]; then
+    echo "blue-ui: invalid command name '$CMD_NAME' (use letters, digits, '.', '_', '-'; start with a letter)" >&2
+    exit 2
+  fi
+}
+
 if (( DO_INSTALL == 1 )); then
+  validate_cmd_name
   mkdir -p "$INSTALL_PREFIX"
-  target_link="$INSTALL_PREFIX/blue-ui"
+  target_link="$INSTALL_PREFIX/$CMD_NAME"
+  if [[ -e "$target_link" && ! -L "$target_link" ]]; then
+    echo "blue-ui: refusing to overwrite regular file $target_link" >&2
+    exit 2
+  fi
+  if [[ -L "$target_link" ]]; then
+    existing_target="$(readlink -f "$target_link" 2>/dev/null || true)"
+    if [[ "$existing_target" != "$SCRIPT_PATH" && "$FORCE_OVERWRITE" != "1" ]]; then
+      echo "blue-ui: refusing to overwrite symlink $target_link -> $existing_target (pass --force to override)" >&2
+      exit 2
+    fi
+  fi
+  existing_on_path="$(command -v "$CMD_NAME" 2>/dev/null || true)"
+  if [[ -n "$existing_on_path" && "$existing_on_path" != "$target_link" ]]; then
+    existing_real="$(readlink -f "$existing_on_path" 2>/dev/null || printf '%s' "$existing_on_path")"
+    if [[ "$existing_real" != "$SCRIPT_PATH" && "$FORCE_OVERWRITE" != "1" ]]; then
+      echo "blue-ui: refusing to shadow existing command '$CMD_NAME' at $existing_on_path (pass --force to override or choose another --name)" >&2
+      exit 2
+    fi
+  fi
   ln -sf "$SCRIPT_PATH" "$target_link"
   echo "blue-ui: installed symlink $target_link -> $SCRIPT_PATH"
   case ":$PATH:" in
     *":$INSTALL_PREFIX:"*)
-      echo "blue-ui: ready on PATH (run 'blue-ui' from any blueberry project directory)"
+      echo "blue-ui: ready on PATH (run '$CMD_NAME' from any blueberry project directory)"
       ;;
     *)
       echo "blue-ui: note — '$INSTALL_PREFIX' is not on PATH; add this to your shell profile:" >&2
@@ -198,7 +233,8 @@ if (( DO_INSTALL == 1 )); then
 fi
 
 if (( DO_UNINSTALL == 1 )); then
-  target_link="$INSTALL_PREFIX/blue-ui"
+  validate_cmd_name
+  target_link="$INSTALL_PREFIX/$CMD_NAME"
   if [[ -L "$target_link" ]]; then
     resolved="$(readlink -f "$target_link" 2>/dev/null || true)"
     if [[ "$resolved" == "$SCRIPT_PATH" || "$(basename "$resolved")" == "blue-ui" ]]; then
@@ -218,17 +254,24 @@ if (( DO_UNINSTALL == 1 )); then
 fi
 
 if (( DO_INIT_CONFIG == 1 )); then
+  validate_cmd_name
   if [[ -f "$CONFIG_FILE" && "$FORCE_OVERWRITE" != "1" ]]; then
     echo "blue-ui: config already exists at $CONFIG_FILE (pass --force to overwrite)"
     exit 0
   fi
+  popup_default="false"
+  if (( USE_POPUP == 1 )); then
+    popup_default="true"
+  fi
   mkdir -p "$(dirname "$CONFIG_FILE")"
-  cat > "$CONFIG_FILE" <<'EOF'
+  cat > "$CONFIG_FILE" <<EOF
 # Blueberry Terminal Cockpit (blue-ui) global configuration
 # Location: ~/.config/blue/config.toml (all fields optional; CLI flags always override)
+# Defaults are tuned for new Blueberry users; customize any section below anytime.
 
 [launch]
-popup = false            # default to tmux >= 3.2 popup when inside tmux
+command = "${CMD_NAME}"  # CLI symlink name used by --install / --uninstall (e.g. "blue-ui" or "blue")
+popup = ${popup_default}            # default to tmux >= 3.2 popup when inside tmux
 popup_width = "92%"
 popup_height = "90%"
 readonly = false         # default to read-only inspection mode
@@ -245,6 +288,8 @@ fold_unchanged = true    # fold unchanged lines in M-files (changed hunks + cont
 context_lines = 4        # unchanged context lines shown around each diff hunk
 history_panel = "left"   # "left" (matches file panel) | "bottom"
 default_scope = "auto"   # "auto" | "working" | "unpushed" | "branch" | "history"
+auto_close_files = true  # <CR> on a diff file closes left file panel for full-width diff; <Tab> re-opens it
+wrap = true              # dynamically wrap long lines to fit diff pane width (toggle anytime with w or <Space>w)
 
 [keymaps]
 # Optional overrides for core commands (omit or keep defaults for minimal daily UX)
@@ -253,7 +298,7 @@ edit = "e"
 palette = "<C-p>"
 diff_toggle_fold = "z"
 EOF
-  echo "blue-ui: wrote default config to $CONFIG_FILE"
+  echo "blue-ui: wrote default config to $CONFIG_FILE (launch.command=${CMD_NAME}, launch.popup=${popup_default})"
   exit 0
 fi
 

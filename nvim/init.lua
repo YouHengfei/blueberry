@@ -31,7 +31,13 @@ vim.opt.fillchars = {
   vert = "│",
   diff = (cfg.ui.icons == "ascii") and " " or "╱",
 }
-vim.opt.diffopt:append("context:" .. tostring(cfg.diff.context_lines or 4))
+vim.opt.diffopt:append({
+  "filler",
+  "vertical",
+  "algorithm:patience",
+  "linematch:60",
+  "context:" .. tostring(cfg.diff.context_lines or 4),
+})
 vim.opt.scrolloff = 3
 vim.opt.scrollopt = { "ver", "hor", "jump" }
 vim.opt.mousemodel = "extend"
@@ -225,14 +231,31 @@ end
 
 local PROSE_FTS = { markdown = true, text = true, log = true, diff = true }
 
+local function in_active_diffview_tab()
+  local ok_dv, dv_lib = pcall(require, "diffview.lib")
+  if ok_dv and type(dv_lib.get_current_view) == "function" then
+    return dv_lib.get_current_view() ~= nil
+  end
+  return false
+end
+
 local function is_diff_win_or_buf(buf, win)
   if win and vim.api.nvim_win_is_valid(win) and vim.wo[win].diff then
     return true
   end
   if buf and vim.api.nvim_buf_is_valid(buf) then
+    local ft = vim.bo[buf].filetype
+    if ft == "DiffviewFiles" or ft == "DiffviewFileHistory" then
+      return false
+    end
     local name = vim.api.nvim_buf_get_name(buf)
     if name:match("^diffview://") then
       return true
+    end
+    if in_active_diffview_tab() then
+      if not win or not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_config(win).relative == "" then
+        return true
+      end
     end
   end
   return false
@@ -248,6 +271,9 @@ local function apply_diff_window_opts(win, buf)
   end
   buf = buf or vim.api.nvim_win_get_buf(win)
   local ft = (buf and vim.api.nvim_buf_is_valid(buf)) and vim.bo[buf].filetype or ""
+  if ft == "DiffviewFiles" or ft == "DiffviewFileHistory" then
+    return
+  end
   local name = (buf and vim.api.nvim_buf_is_valid(buf)) and vim.api.nvim_buf_get_name(buf) or ""
   local is_empty_diff_buf = (name == "diffview://null")
   if not is_empty_diff_buf and name:match("^diffview://") and buf and vim.api.nvim_buf_is_valid(buf) then
@@ -256,37 +282,36 @@ local function apply_diff_window_opts(win, buf)
     end
   end
 
-  -- Uniform wrap=false on all side-by-side diff panes so left & right maintain 1:1 display-line sync
-  -- (users can still toggle synced wrap manually with <Space>w).
-  vim.wo[win].wrap = false
-  vim.wo[win].breakindent = false
-
-  local diff_win_count = 0
-  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
-      diff_win_count = diff_win_count + 1
+  local is_single_pane = false
+  local ok_dv, dv_lib = pcall(require, "diffview.lib")
+  if ok_dv and type(dv_lib.get_current_view) == "function" then
+    local view = dv_lib.get_current_view()
+    if view and view.cur_layout then
+      local ok_d1, d1_mod = pcall(require, "diffview.scene.layouts.diff_1")
+      if ok_d1 and d1_mod.Diff1 and view.cur_layout.class == d1_mod.Diff1 then
+        is_single_pane = true
+      end
     end
   end
 
-  if vim.wo[win].diff and not is_empty_diff_buf and diff_win_count >= 2 then
+  -- Synced dynamic wrapping on both diff panes so long lines adapt to window width
+  -- instead of being clipped by the adjacent pane (toggle anytime with w or <Space>w).
+  local want_wrap = vim.t.blue_diff_wrap
+  if want_wrap == nil then
+    want_wrap = (bcfg.get().diff.wrap ~= false)
+  end
+  vim.wo[win].wrap = want_wrap
+  vim.wo[win].linebreak = want_wrap
+  vim.wo[win].breakindent = want_wrap
+  vim.wo[win].smoothscroll = want_wrap
+
+  if not is_single_pane and not is_empty_diff_buf and (vim.wo[win].diff or in_active_diffview_tab()) then
     local want_fold = vim.t.blue_diff_fold
     if want_fold == nil then
       want_fold = (bcfg.get().diff.fold_unchanged ~= false)
     end
     vim.wo[win].scrollbind = true
     vim.wo[win].cursorbind = true
-    if want_fold then
-      vim.wo[win].foldmethod = "diff"
-      vim.wo[win].foldenable = true
-      vim.wo[win].foldlevel = 0
-    else
-      vim.wo[win].foldenable = false
-    end
-  elseif vim.wo[win].diff and not is_empty_diff_buf then
-    local want_fold = vim.t.blue_diff_fold
-    if want_fold == nil then
-      want_fold = (bcfg.get().diff.fold_unchanged ~= false)
-    end
     if want_fold then
       vim.wo[win].foldmethod = "diff"
       vim.wo[win].foldenable = true

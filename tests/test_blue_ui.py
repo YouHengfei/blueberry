@@ -118,8 +118,40 @@ class BlueUILauncherTests(unittest.TestCase):
             self.assertTrue(cfg_file.is_file())
             txt = cfg_file.read_text(encoding="utf-8")
             self.assertIn("[launch]", txt)
+            self.assertIn('command = "blue-ui"', txt)
+            self.assertIn("popup = false", txt)
             self.assertIn("fold_unchanged = true", txt)
+            self.assertIn("auto_close_files = true", txt)
+            self.assertIn("wrap = true", txt)
             self.assertIn('history_panel = "left"', txt)
+
+            init_pop = subprocess.run([str(LAUNCHER), "--init-config", "--popup", "--name", "blue", "--force"], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(init_pop.returncode, 0, init_pop.stderr)
+            pop_txt = cfg_file.read_text(encoding="utf-8")
+            self.assertIn("popup = true", pop_txt)
+            self.assertIn('command = "blue"', pop_txt)
+
+            # --install picks up launch.command = "blue" from config.toml automatically
+            inst_custom = subprocess.run([str(LAUNCHER), "--install", "--prefix", str(prefix)], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(inst_custom.returncode, 0, inst_custom.stderr)
+            blue_link = prefix / "blue"
+            self.assertTrue(blue_link.is_symlink())
+            self.assertEqual(blue_link.resolve(), LAUNCHER.resolve())
+
+            # --uninstall removes launch.command = "blue" cleanly
+            uninst_custom = subprocess.run([str(LAUNCHER), "--uninstall", "--prefix", str(prefix)], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(uninst_custom.returncode, 0, uninst_custom.stderr)
+            self.assertFalse(blue_link.exists())
+
+            # PATH collision guard refuses to shadow an existing unrelated binary (e.g. sh)
+            collide = subprocess.run([str(LAUNCHER), "--install", "--prefix", str(prefix), "--name", "sh"], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(collide.returncode, 2)
+            self.assertIn("refusing to shadow", collide.stderr)
+
+            # Invalid command name rejected
+            bad_name = subprocess.run([str(LAUNCHER), "--install", "--prefix", str(prefix), "--name", "../bad"], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(bad_name.returncode, 2)
+            self.assertIn("invalid command name", bad_name.stderr)
 
 
 @unittest.skipUnless(HAS_NVIM_010 and os.name == "posix", "requires Neovim >= 0.10 on POSIX")
@@ -233,8 +265,18 @@ assert(prompt:find("rev=", 1, true) ~= nil)
 local norm, nerr = coord.normalize_entry_text({{ "  line one $VAR  ", "  `backtick` line two  " }})
 assert(nerr == nil and norm == "line one $VAR `backtick` line two")
 
--- Pure sidebar rendering (dual-section Cockpit v2 + expanded closed/claims)
-local r1 = sidebar.build_render(parsed, {{ root = root, selected_task = "api_refactor", closed_expanded = true, claims_expanded = true }}, 32)
+-- Pure sidebar rendering (dual-section Cockpit v2 + explicit expand for task & stages)
+local r0 = sidebar.build_render(parsed, {{ root = root, selected_task = "api_refactor" }}, 32)
+local j0 = table.concat(r0.lines, "\\n")
+assert(j0:find("stages/", 1, true) == nil, "selected task must stay collapsed until explicitly expanded")
+local r1 = sidebar.build_render(parsed, {{
+  root = root,
+  selected_task = "api_refactor",
+  expanded_tasks = {{ api_refactor = true }},
+  expanded_stages = {{ api_refactor = true }},
+  closed_expanded = true,
+  claims_expanded = true,
+}}, 32)
 local joined = table.concat(r1.lines, "\\n")
 assert(joined:find("Search or run", 1, true) ~= nil)
 assert(joined:find("SPACES / TASKS", 1, true) ~= nil)
@@ -480,7 +522,22 @@ assert(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(st.log_win)):match("/r
 assert(sidebar.toggle_log_split() == false, "second toggle_log_split should close log split")
 assert(st.log_win == nil, "log_win should be cleared")
 
--- Folding & unfolding stages/ hides and reveals stage files cleanly
+-- Tasks start collapsed; moving cursor onto a task must NOT auto-unfold it.
+-- Expand api_refactor with <CR>, then expand stages/ with <CR>, then fold/unfold cleanly.
+vim.api.nvim_set_current_win(st.win)
+local task_row_line = nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "space_task" and item.task and item.task.task == "api_refactor" then
+    task_row_line = lnum
+    break
+  end
+end
+assert(task_row_line ~= nil, "api_refactor space_task row must exist")
+assert(st.expanded_tasks["api_refactor"] ~= true, "task must start collapsed until Space/Enter")
+vim.api.nvim_win_set_cursor(st.win, {{ task_row_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(st.expanded_tasks["api_refactor"] == true, "<CR> must expand task dir")
+
 local toggle_st_line = nil
 for lnum, item in pairs(st.line_map) do
   if item.kind == "toggle_stages" and item.task and item.task.task == "api_refactor" then
@@ -489,7 +546,15 @@ for lnum, item in pairs(st.line_map) do
   end
 end
 assert(toggle_st_line ~= nil, "stages/ header must be foldable (kind=toggle_stages)")
+assert(st.expanded_stages["api_refactor"] ~= true, "stages/ must start collapsed until Space/Enter")
 vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+local has_stage_after_expand = false
+for _, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "01_plan.md" then has_stage_after_expand = true end
+end
+assert(has_stage_after_expand, "expanding stages/ must reveal 01_plan.md")
 vim.api.nvim_win_set_cursor(st.win, {{ toggle_st_line, 0 }})
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
 local has_stage_after_fold = false
@@ -543,15 +608,17 @@ assert(ddim_hl.fg == 0x3b4261, "DiffviewDiffDeleteDim must be dimmed")
 local dw = vim.api.nvim_get_current_win()
 vim.wo[dw].diff = true
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == false and vim.wo[dw].foldenable == true and vim.wo[dw].foldmethod == "diff" and vim.wo[dw].conceallevel == 0, "diff window must enforce wrap=false and fold unchanged hunks by default")
+assert(vim.wo[dw].wrap == true and vim.wo[dw].linebreak == true and vim.wo[dw].smoothscroll == true and vim.wo[dw].foldenable == true and vim.wo[dw].foldmethod == "diff" and vim.wo[dw].conceallevel == 0, "diff window must enable synced dynamic wrap and fold unchanged hunks by default")
 assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
 vim.t.blue_diff_fold = false
 _G.BlueApplyDiffWindowOpts(dw)
 assert(vim.wo[dw].foldenable == false, "disabling blue_diff_fold must expand full file")
 vim.t.blue_diff_fold = nil
+vim.t.blue_diff_wrap = false
 vim.cmd("edit " .. vim.fn.fnameescape(root .. "/app.py"))
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true and vim.wo[dw].foldenable == true, "code diff window must disable wrap while folding unchanged hunks by default")
+assert(vim.wo[dw].wrap == false and vim.wo[dw].number == true and vim.wo[dw].foldenable == true, "toggling blue_diff_wrap=false must disable wrap while folding unchanged hunks")
+vim.t.blue_diff_wrap = nil
 vim.wo[dw].diff = false
 
 vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
@@ -561,8 +628,12 @@ vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
         self.assertEqual(out_json.read_text().strip(), "OK")
 
     def test_config_files_right_pane_extra_docs_space_fold_and_empty_repo(self):
-        # Add an extra Markdown doc inside api_refactor task dir and a nested code directory
+        # Add an extra Markdown doc, a custom durable deliverable subfolder (article/), and a nested code directory
         (self.repo / ".coworkers/tasks/api_refactor/analysis.md").write_text("# Analysis\n", encoding="utf-8")
+        article_dir = self.repo / ".coworkers/tasks/api_refactor/article/figures"
+        article_dir.mkdir(parents=True, exist_ok=True)
+        (self.repo / ".coworkers/tasks/api_refactor/article/vibevoice-tts.md").write_text("# Blog Draft\n", encoding="utf-8")
+        (article_dir / "01-runtime.svg").write_text("<svg/>\n", encoding="utf-8")
         (self.repo / "src").mkdir()
         (self.repo / "src/util.py").write_text("x = 1\n", encoding="utf-8")
         cfg_file = self.base / "custom-config.toml"
@@ -588,34 +659,69 @@ assert(cfg.diff.context_lines == 6, "expected context_lines=6")
 assert(cfg.diff.history_panel == "bottom", "expected history_panel=bottom")
 assert(bcfg.icons().board ~= nil and bcfg.icons().files ~= nil and bcfg.icons().changes ~= nil)
 
--- 2. Open sidebar: extra doc analysis.md appears dynamically in SPACES / TASKS
+-- 2. Open sidebar: task stays collapsed on startup and cursor move (j); <CR>/<Space> expands & reveals analysis.md
 local root = {str(self.repo)!r}
 sidebar.open(root, "api_refactor")
 local st = sidebar.get_state()
 vim.wait(3000, function() return st.data ~= nil and st.initial_loaded end, 25)
 assert(st.data ~= nil, "sidebar should load")
 
-local has_analysis = false
 local space_task_line = nil
 for lnum, item in pairs(st.line_map) do
-  if item.kind == "file" and item.label == "analysis.md" then
-    has_analysis = true
-  end
   if item.kind == "space_task" and item.task and item.task.task == "api_refactor" then
     space_task_line = lnum
   end
 end
-assert(has_analysis, "extra task doc analysis.md must appear dynamically in SPACES / TASKS")
 assert(space_task_line ~= nil, "api_refactor space_task row must exist")
+assert(st.expanded_tasks["api_refactor"] ~= true, "task must start collapsed until explicitly expanded")
 
--- 3. <CR> and <Space> fold/unfold space_task without leaving the left rail
+-- Moving cursor onto wt_alpha with j must NOT auto-expand wt_alpha
 vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ space_task_line, 0 }})
+vim.api.nvim_feedkeys("j", "x", false)
+assert(st.expanded_tasks["wt_alpha"] ~= true, "moving cursor onto task must NOT auto-unfold it")
+vim.api.nvim_feedkeys("k", "x", false)
+
+-- 3. <CR> and <Space> fold/unfold space_task without leaving the left rail; expanding reveals analysis.md
 vim.api.nvim_win_set_cursor(st.win, {{ space_task_line, 0 }})
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
 assert(vim.api.nvim_get_current_win() == st.win, "<CR> on space_task must keep focus in left rail")
-assert(st.expanded_tasks["api_refactor"] == false, "<CR> on expanded space_task must collapse it")
+assert(st.expanded_tasks["api_refactor"] == true, "<CR> on collapsed space_task must expand it")
+local has_analysis = false
+local article_dir_line = nil
+local has_runs_custom = false
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "analysis.md" then
+    has_analysis = true
+  end
+  if item.kind == "toggle_task_dir" and item.dir_key == "api_refactor/article" then
+    article_dir_line = lnum
+  end
+  if item.kind == "toggle_task_dir" and item.dir_key == "api_refactor/runs" then
+    has_runs_custom = true
+  end
+end
+assert(has_analysis, "extra task doc analysis.md must appear dynamically after expanding task")
+assert(article_dir_line ~= nil, "custom durable subfolder article/ must appear under expanded task")
+assert(not has_runs_custom, "runs/ must never appear as a custom deliverable dir")
+
+-- Expanding article/ with <CR> reveals vibevoice-tts.md and nested figures/, and opens vibevoice-tts.md in right pane
+vim.api.nvim_win_set_cursor(st.win, {{ article_dir_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+local blog_line, fig_dir_line = nil, nil
+for lnum, item in pairs(st.line_map) do
+  if item.kind == "file" and item.label == "vibevoice-tts.md" then blog_line = lnum end
+  if item.kind == "toggle_task_dir" and item.dir_key == "api_refactor/article/figures" then fig_dir_line = lnum end
+end
+assert(blog_line ~= nil, "expanding article/ must reveal vibevoice-tts.md")
+assert(fig_dir_line ~= nil, "expanding article/ must reveal nested figures/ folder")
+vim.api.nvim_win_set_cursor(st.win, {{ blog_line, 0 }})
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+assert(vim.api.nvim_buf_get_name(0):match("/%.coworkers/tasks/api_refactor/article/vibevoice%-tts%.md$"), "activating article/vibevoice-tts.md must open it in right pane")
+vim.api.nvim_set_current_win(st.win)
+vim.api.nvim_win_set_cursor(st.win, {{ space_task_line, 0 }})
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Space>", true, false, true), "x", false)
-assert(st.expanded_tasks["api_refactor"] == true, "<Space> on collapsed space_task must expand it")
+assert(st.expanded_tasks["api_refactor"] == false, "<Space> on expanded space_task must collapse it")
 
 -- 4. [Files] switches left rail to Project File Tree, folds/unfolds dirs, and opens code in RIGHT pane
 sidebar.switch_mode("files")

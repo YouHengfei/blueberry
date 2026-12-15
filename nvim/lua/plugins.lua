@@ -85,6 +85,11 @@ function M.setup(repo_nvim_dir)
         local Diff2Hor = require("diffview.scene.layouts.diff_2_hor").Diff2Hor
         local manual_overrides = {}
         local switching = false
+        local auto_close_files = (cfg.diff == nil) or (cfg.diff.auto_close_files ~= false)
+        local pending_focus_diff = false
+        local pending_close_panel = false
+        local last_diff_pair_key = nil
+        local last_jumped_file_key = nil
 
         local function close_dv()
           local ok_sb, sb = pcall(require, "blue.sidebar")
@@ -105,21 +110,70 @@ function M.setup(repo_nvim_dir)
           end)
         end
 
-        local function sync_diff_panes()
-          local diff_wins = {}
+        local function list_code_wins()
+          local code_wins = {}
           for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-            if vim.api.nvim_win_is_valid(w) then
+            if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_config(w).relative == "" then
               local b = vim.api.nvim_win_get_buf(w)
               local ft = vim.bo[b].filetype
               if ft == "DiffviewFiles" or ft == "DiffviewFileHistory" then
                 vim.wo[w].winfixwidth = true
-              elseif vim.wo[w].diff then
-                table.insert(diff_wins, w)
+              else
+                table.insert(code_wins, w)
               end
             end
           end
-          if #diff_wins >= 2 then
-            for _, w in ipairs(diff_wins) do
+          return code_wins
+        end
+
+        local function sync_diff_panes(force_rebind)
+          local view = lib.get_current_view()
+          if not view then
+            return
+          end
+          local is_diff1 = (view.cur_layout and view.cur_layout.class == Diff1) or false
+          local code_wins = list_code_wins()
+
+          if is_diff1 then
+            last_diff_pair_key = nil
+            local want_wrap = vim.t.blue_diff_wrap
+            if want_wrap == nil then
+              want_wrap = (cfg.diff == nil) or (cfg.diff.wrap ~= false)
+            end
+            for _, w in ipairs(code_wins) do
+              local b = vim.api.nvim_win_get_buf(w)
+              disable_render_markdown(b)
+              pcall(vim.api.nvim_win_call, w, function()
+                pcall(vim.cmd, "diffoff")
+              end)
+              vim.wo[w].scrollbind = false
+              vim.wo[w].cursorbind = false
+              vim.wo[w].foldenable = false
+              vim.wo[w].wrap = want_wrap
+              vim.wo[w].linebreak = want_wrap
+              vim.wo[w].breakindent = want_wrap
+              vim.wo[w].smoothscroll = want_wrap
+              vim.wo[w].conceallevel = 0
+            end
+            return
+          end
+
+          if #code_wins >= 2 then
+            local tab = vim.api.nvim_get_current_tabpage()
+            local b1 = vim.api.nvim_win_get_buf(code_wins[1])
+            local b2 = vim.api.nvim_win_get_buf(code_wins[2])
+            local pair_key = string.format("%d:%d:%d:%d:%d", tab, code_wins[1], b1, code_wins[2], b2)
+            local need_rebind = force_rebind or (pair_key ~= last_diff_pair_key) or (not vim.wo[code_wins[1]].diff) or (not vim.wo[code_wins[2]].diff)
+            if need_rebind then
+              last_diff_pair_key = pair_key
+              pcall(vim.cmd, "diffoff!")
+              for _, w in ipairs(code_wins) do
+                pcall(vim.api.nvim_win_call, w, function()
+                  pcall(vim.cmd, "diffthis")
+                end)
+              end
+            end
+            for _, w in ipairs(code_wins) do
               local b = vim.api.nvim_win_get_buf(w)
               disable_render_markdown(b)
               if type(_G.BlueApplyDiffWindowOpts) == "function" then
@@ -128,19 +182,67 @@ function M.setup(repo_nvim_dir)
               vim.wo[w].scrollbind = true
               vim.wo[w].cursorbind = true
             end
+            pcall(vim.cmd, "diffupdate!")
             pcall(vim.cmd, "wincmd =")
-            pcall(vim.api.nvim_win_call, diff_wins[#diff_wins], function()
+            pcall(vim.api.nvim_win_call, code_wins[#code_wins], function()
               pcall(vim.cmd, "syncbind")
             end)
-          elseif #diff_wins == 1 then
-            local w = diff_wins[1]
-            local b = vim.api.nvim_win_get_buf(w)
-            disable_render_markdown(b)
-            vim.wo[w].diff = false
-            vim.wo[w].scrollbind = false
-            vim.wo[w].cursorbind = false
-            vim.wo[w].foldenable = false
           end
+        end
+
+        local function jump_first_hunk_if_top(win, force)
+          if not win or not vim.api.nvim_win_is_valid(win) or not vim.wo[win].diff then
+            return
+          end
+          local buf = vim.api.nvim_win_get_buf(win)
+          local fkey = tostring(win) .. ":" .. tostring(buf)
+          local cur_line = vim.api.nvim_win_get_cursor(win)[1]
+          if force or cur_line <= 1 or last_jumped_file_key ~= fkey then
+            last_jumped_file_key = fkey
+            pcall(vim.api.nvim_win_call, win, function()
+              pcall(vim.cmd, "normal! gg]czz")
+              pcall(vim.cmd, "syncbind")
+            end)
+          end
+        end
+
+        local function focus_diff_code_pane(close_panel, force_jump)
+          local view = lib.get_current_view()
+          if not view then
+            return false
+          end
+          if close_panel and auto_close_files and view.panel and type(view.panel.is_open) == "function" and view.panel:is_open() then
+            pcall(function()
+              view.panel:close()
+            end)
+          end
+          local target_win = nil
+          if view.cur_layout and type(view.cur_layout.get_main_win) == "function" then
+            local main = view.cur_layout:get_main_win()
+            if main and main.id and vim.api.nvim_win_is_valid(main.id) then
+              target_win = main.id
+            end
+          end
+          if not target_win then
+            local code_wins = list_code_wins()
+            if #code_wins > 0 then
+              target_win = code_wins[#code_wins]
+            end
+          end
+          if target_win and vim.api.nvim_win_is_valid(target_win) then
+            vim.api.nvim_set_current_win(target_win)
+            sync_diff_panes(force_jump == true)
+            jump_first_hunk_if_top(target_win, force_jump == true)
+            return true
+          end
+          return false
+        end
+
+        local function open_and_focus_files()
+          pending_focus_diff = false
+          pending_close_panel = false
+          actions.focus_files()
+          vim.schedule(sync_diff_panes)
         end
 
         local function convert_current_layout(view, cur_file, target_cls)
@@ -151,20 +253,23 @@ function M.setup(repo_nvim_dir)
             return false
           end
           switching = true
-          local was_focused = view.cur_layout and view.cur_layout:is_focused()
+          local was_focused = pending_focus_diff or (view.cur_layout and view.cur_layout:is_focused())
           local ok = pcall(function()
             cur_file:convert_layout(target_cls)
             view:set_file(cur_file, false)
           end)
-          if ok and was_focused and view.cur_layout then
-            local main = view.cur_layout:get_main_win()
-            if main then
-              main:focus()
-            end
-          end
           switching = false
           if ok then
-            vim.schedule(sync_diff_panes)
+            vim.schedule(function()
+              if was_focused then
+                local close_p = pending_close_panel
+                pending_focus_diff = false
+                pending_close_panel = false
+                focus_diff_code_pane(close_p)
+              else
+                sync_diff_panes()
+              end
+            end)
           end
           return ok
         end
@@ -196,8 +301,8 @@ function M.setup(repo_nvim_dir)
           end
           local nxt = not cur
           vim.t.blue_diff_fold = nxt
-          for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-            if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
+          for _, w in ipairs(list_code_wins()) do
+            if vim.wo[w].diff then
               if nxt then
                 vim.wo[w].foldmethod = "diff"
                 vim.wo[w].foldenable = true
@@ -215,62 +320,79 @@ function M.setup(repo_nvim_dir)
           )
         end
 
-        local function jump_first_hunk_if_top(win)
-          if not win or not vim.api.nvim_win_is_valid(win) or not vim.wo[win].diff then
-            return
+        local function toggle_diff_wrap()
+          local cur = vim.t.blue_diff_wrap
+          if cur == nil then
+            cur = (cfg.diff == nil) or (cfg.diff.wrap ~= false)
           end
-          local want_fold = vim.t.blue_diff_fold
-          if want_fold == nil then
-            want_fold = (cfg.diff and cfg.diff.fold_unchanged ~= false)
+          local nxt = not cur
+          vim.t.blue_diff_wrap = nxt
+          for _, w in ipairs(list_code_wins()) do
+            vim.wo[w].wrap = nxt
+            vim.wo[w].linebreak = nxt
+            vim.wo[w].breakindent = nxt
+            vim.wo[w].smoothscroll = nxt
           end
-          if not want_fold then
-            return
-          end
-          local cur_line = vim.api.nvim_win_get_cursor(win)[1]
-          if cur_line <= 1 then
-            pcall(vim.api.nvim_win_call, win, function()
-              pcall(vim.cmd, "normal! gg]czz")
-              pcall(vim.cmd, "syncbind")
-            end)
-          end
+          sync_diff_panes(false)
+          local notify = _G.BlueNotify or vim.notify
+          notify(
+            "blue: diff wrap -> " .. (nxt and "ON (w: unwrap)" or "OFF (w: wrap)"),
+            vim.log.levels.INFO
+          )
         end
 
-        local function open_and_focus_diff()
+        local function is_panel_group_item(view)
+          if not view or not view.panel or type(view.panel.get_item_at_cursor) ~= "function" then
+            return false, nil
+          end
+          local ok, item = pcall(function()
+            return view.panel:get_item_at_cursor()
+          end)
+          if not ok or type(item) ~= "table" then
+            return false, nil
+          end
+          -- DirNode (file_panel) has `collapsed`/`items`; LogEntry (file_history_panel) has `files`
+          if item.collapsed ~= nil or item.files ~= nil or item.items ~= nil then
+            return true, item
+          end
+          return false, item
+        end
+
+        local function open_and_focus_diff(should_close_panel)
+          local view = lib.get_current_view()
           local fp_win = vim.api.nvim_get_current_win()
           local fp_buf = vim.api.nvim_win_get_buf(fp_win)
           local count_before = vim.api.nvim_buf_line_count(fp_buf)
+          local is_group, item = is_panel_group_item(view)
+          if is_group then
+            actions.select_entry()
+            return
+          end
+          if item == nil then
+            -- Cursor is on a header / empty / non-file line; delegate safely
+            actions.select_entry()
+            return
+          end
+          local close_p = (should_close_panel ~= false)
+          pending_focus_diff = true
+          pending_close_panel = close_p
           actions.select_entry()
-          vim.schedule(function()
-            if not vim.api.nvim_buf_is_valid(fp_buf) then
+          local function finish_focus()
+            if not pending_focus_diff then
               return
             end
-            -- If line count changed, user toggled a folder fold; stay in file panel.
-            if vim.api.nvim_buf_line_count(fp_buf) ~= count_before then
+            if vim.api.nvim_buf_is_valid(fp_buf) and vim.api.nvim_buf_line_count(fp_buf) ~= count_before then
+              pending_focus_diff = false
+              pending_close_panel = false
               return
             end
-            local diff_wins = {}
-            for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-              if w ~= fp_win and vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
-                table.insert(diff_wins, w)
-              end
+            if focus_diff_code_pane(close_p, true) then
+              pending_focus_diff = false
+              pending_close_panel = false
             end
-            if #diff_wins > 0 then
-              local target_win = diff_wins[#diff_wins]
-              vim.api.nvim_set_current_win(target_win)
-              jump_first_hunk_if_top(target_win)
-            else
-              -- Single-pane diff1_plain (not in :diffthis mode): focus the non-panel main window
-              for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-                if w ~= fp_win and vim.api.nvim_win_is_valid(w) then
-                  local cfg_w = vim.api.nvim_win_get_config(w)
-                  if cfg_w.relative == "" then
-                    vim.api.nvim_set_current_win(w)
-                    break
-                  end
-                end
-              end
-            end
-          end)
+          end
+          vim.schedule(finish_focus)
+          vim.defer_fn(finish_focus, 60)
         end
 
         local function switch_blue_mode(mode)
@@ -280,19 +402,16 @@ function M.setup(repo_nvim_dir)
           end
         end
 
-        local function space_fold_or_open()
-          local fp_win = vim.api.nvim_get_current_win()
-          local fp_buf = vim.api.nvim_win_get_buf(fp_win)
-          local count_before = vim.api.nvim_buf_line_count(fp_buf)
-          actions.toggle_fold()
-          vim.schedule(function()
-            if not vim.api.nvim_buf_is_valid(fp_buf) then
-              return
-            end
-            if vim.api.nvim_buf_line_count(fp_buf) == count_before then
-              open_and_focus_diff()
-            end
-          end)
+        local function space_fold_or_preview()
+          local view = lib.get_current_view()
+          local is_group = is_panel_group_item(view)
+          if is_group then
+            actions.toggle_fold()
+          else
+            -- Preview file in right pane while keeping focus in file panel
+            actions.select_entry()
+            vim.schedule(sync_diff_panes)
+          end
         end
 
         return {
@@ -333,48 +452,51 @@ function M.setup(repo_nvim_dir)
               { "n", "1", function() switch_blue_mode("board") end, { desc = "Switch to Board mode" } },
               { "n", "2", function() switch_blue_mode("files") end, { desc = "Switch to Files mode" } },
               { "n", "3", function() switch_blue_mode("diff") end, { desc = "Refresh Diff mode" } },
-              { "n", "<Tab>", actions.focus_files, { desc = "Focus Diffview file panel" } },
-              { "n", "<Esc>", actions.focus_files, { desc = "Return to Diffview file panel" } },
+              { "n", "<tab>", open_and_focus_files, { desc = "Open and focus Diffview file panel" } },
+              { "n", "<esc>", open_and_focus_files, { desc = "Open and focus Diffview file panel" } },
               { "n", "v", toggle_diff_layout, { desc = "Toggle single-pane / side-by-side diff" } },
+              { "n", "w", toggle_diff_wrap, { desc = "Toggle synced line wrap in diff panes" } },
               { "n", diff_fold_key, toggle_diff_fold, { desc = "Toggle changed-hunks / full file diff" } },
-              { "n", "b", actions.toggle_files, { desc = "Toggle Diffview file panel" } },
+              { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview file panel" } },
               { "n", "q", close_dv, { desc = "Close Diffview and return to Board" } },
             },
             file_panel = {
               { "n", "1", function() switch_blue_mode("board") end, { desc = "Switch to Board mode" } },
               { "n", "2", function() switch_blue_mode("files") end, { desc = "Switch to Files mode" } },
               { "n", "3", function() switch_blue_mode("diff") end, { desc = "Refresh Diff mode" } },
-              { "n", "<CR>", open_and_focus_diff, { desc = "Open diff and focus code pane (or toggle folder)" } },
-              { "n", "<Space>", space_fold_or_open, { desc = "Fold/unfold folder or open diff" } },
-              { "n", "<2-LeftMouse>", open_and_focus_diff, { desc = "Open diff and focus code pane" } },
-              { "n", "<C-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
-              { "n", "<C-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
-              { "n", "<Left>", actions.close_fold, { desc = "Collapse folder" } },
-              { "n", "<Right>", actions.open_fold, { desc = "Expand folder" } },
+              { "n", "<cr>", function() open_and_focus_diff(true) end, { desc = "Open diff, close file panel, focus code pane (or toggle folder)" } },
+              { "n", "<space>", space_fold_or_preview, { desc = "Fold/unfold folder or preview diff" } },
+              { "n", "<2-LeftMouse>", function() open_and_focus_diff(true) end, { desc = "Open diff, close file panel, focus code pane" } },
+              { "n", "<c-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
+              { "n", "<c-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
+              { "n", "<left>", actions.close_fold, { desc = "Collapse folder" } },
+              { "n", "<right>", actions.open_fold, { desc = "Expand folder" } },
               { "n", "o", actions.toggle_fold, { desc = "Toggle folder fold" } },
               { "n", "za", actions.toggle_fold, { desc = "Toggle folder fold" } },
               { "n", "v", toggle_diff_layout, { desc = "Toggle single-pane / side-by-side diff" } },
-              { "n", "b", actions.toggle_files, { desc = "Toggle Diffview file panel" } },
-              { "n", "<Tab>", open_and_focus_diff, { desc = "Focus diff code pane" } },
+              { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview file panel" } },
+              { "n", "<tab>", function() focus_diff_code_pane(true) end, { desc = "Close file panel and focus diff code pane" } },
               { "n", "q", close_dv, { desc = "Close Diffview" } },
-              { "n", "<Esc>", close_dv, { desc = "Close Diffview" } },
+              { "n", "<esc>", close_dv, { desc = "Close Diffview" } },
             },
             file_history_panel = {
               { "n", "1", function() switch_blue_mode("board") end, { desc = "Switch to Board mode" } },
               { "n", "2", function() switch_blue_mode("files") end, { desc = "Switch to Files mode" } },
               { "n", "3", function() switch_blue_mode("diff") end, { desc = "Refresh Diff mode" } },
-              { "n", "<CR>", open_and_focus_diff, { desc = "Open commit diff and focus code pane" } },
-              { "n", "<Space>", space_fold_or_open, { desc = "Fold/unfold commit or open diff" } },
-              { "n", "<C-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
-              { "n", "<C-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
-              { "n", "<Left>", actions.close_fold, { desc = "Collapse commit" } },
-              { "n", "<Right>", actions.open_fold, { desc = "Expand commit" } },
+              { "n", "<cr>", function() open_and_focus_diff(true) end, { desc = "Open commit diff, close panel, focus code pane" } },
+              { "n", "<space>", space_fold_or_preview, { desc = "Fold/unfold commit or preview diff" } },
+              { "n", "<2-LeftMouse>", function() open_and_focus_diff(true) end, { desc = "Open commit diff, close panel, focus code pane" } },
+              { "n", "<c-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
+              { "n", "<c-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
+              { "n", "<left>", actions.close_fold, { desc = "Collapse commit" } },
+              { "n", "<right>", actions.open_fold, { desc = "Expand commit" } },
               { "n", "o", actions.toggle_fold, { desc = "Toggle commit fold" } },
               { "n", "za", actions.toggle_fold, { desc = "Toggle commit fold" } },
               { "n", "v", toggle_diff_layout, { desc = "Toggle single-pane / side-by-side diff" } },
-              { "n", "b", actions.toggle_files, { desc = "Toggle Diffview history panel" } },
+              { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview history panel" } },
+              { "n", "<tab>", function() focus_diff_code_pane(true) end, { desc = "Close history panel and focus diff code pane" } },
               { "n", "q", close_dv, { desc = "Close history" } },
-              { "n", "<Esc>", close_dv, { desc = "Close history" } },
+              { "n", "<esc>", close_dv, { desc = "Close history" } },
             },
           },
           hooks = {
@@ -388,27 +510,36 @@ function M.setup(repo_nvim_dir)
                   return
                 end
                 local cur_file = view.cur_entry
-                if manual_overrides[cur_file.path or ""] then
+                if not manual_overrides[cur_file.path or ""] then
+                  local st = cur_file.status
+                  local want = (st == "A" or st == "?") and Diff1 or Diff2Hor
+                  if cur_file.layout.class ~= want then
+                    convert_current_layout(view, cur_file, want)
+                    return
+                  end
+                end
+                if pending_focus_diff then
+                  local close_p = pending_close_panel
+                  pending_focus_diff = false
+                  pending_close_panel = false
+                  focus_diff_code_pane(close_p, true)
                   return
                 end
-                local st = cur_file.status
-                local want = (st == "A" or st == "?") and Diff1 or Diff2Hor
-                if cur_file.layout.class ~= want then
-                  convert_current_layout(view, cur_file, want)
-                end
-                if want == Diff2Hor and view.cur_layout then
-                  sync_diff_panes()
+                sync_diff_panes()
+                if view.cur_layout and view.cur_layout.class ~= Diff1 then
                   local main = view.cur_layout:get_main_win()
                   if main and main.id then
                     jump_first_hunk_if_top(main.id)
                   end
-                else
-                  sync_diff_panes()
                 end
               end)
             end,
             view_closed = function()
               manual_overrides = {}
+              pending_focus_diff = false
+              pending_close_panel = false
+              last_diff_pair_key = nil
+              last_jumped_file_key = nil
             end,
             diff_buf_win_enter = function(bufnr, winid)
               disable_render_markdown(bufnr)
@@ -437,7 +568,7 @@ function M.setup(repo_nvim_dir)
                 end, map_opts)
                 vim.keymap.set("n", "<Esc>", function()
                   if in_diffview_tab() then
-                    actions.focus_files()
+                    open_and_focus_files()
                   else
                     local ok_sb, sb = pcall(require, "blue.sidebar")
                     if ok_sb then
@@ -447,7 +578,7 @@ function M.setup(repo_nvim_dir)
                 end, map_opts)
                 vim.keymap.set("n", "<Tab>", function()
                   if in_diffview_tab() then
-                    actions.focus_files()
+                    open_and_focus_files()
                   else
                     local ok_sb, sb = pcall(require, "blue.sidebar")
                     if ok_sb then
@@ -460,6 +591,13 @@ function M.setup(repo_nvim_dir)
                     toggle_diff_layout()
                   else
                     vim.cmd("normal! v")
+                  end
+                end, map_opts)
+                vim.keymap.set("n", "w", function()
+                  if in_diffview_tab() then
+                    toggle_diff_wrap()
+                  else
+                    vim.cmd("normal! w")
                   end
                 end, map_opts)
                 vim.keymap.set("n", "1", function()

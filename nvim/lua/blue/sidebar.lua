@@ -33,6 +33,7 @@ local ui = {
   spaces_expanded = true,
   expanded_tasks = {},
   expanded_stages = {},
+  expanded_task_dirs = {},
   closed_expanded = false,
   claims_expanded = false,
   line_map = {},
@@ -173,6 +174,66 @@ local function list_task_extra_docs(root, task_id)
   return docs
 end
 
+local function list_task_custom_dirs(root, task_id)
+  if not root or not task_id then
+    return {}
+  end
+  local tdir = root .. "/.coworkers/tasks/" .. task_id
+  local h = vim.uv.fs_scandir(tdir)
+  if not h then
+    return {}
+  end
+  local dirs = {}
+  while true do
+    local name, ftype = vim.uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    if name:sub(1, 1) ~= "." and name ~= "stages" and name ~= "runs" and name ~= "__pycache__" and (ftype == "directory" or ftype == nil) then
+      local st = vim.uv.fs_lstat(tdir .. "/" .. name)
+      if st and st.type == "directory" then
+        table.insert(dirs, name)
+      end
+    end
+  end
+  table.sort(dirs, function(a, b)
+    if a == "assets" and b ~= "assets" then
+      return true
+    end
+    if b == "assets" and a ~= "assets" then
+      return false
+    end
+    return a < b
+  end)
+  return dirs
+end
+
+local function list_task_subdir_entries(abs_dir)
+  local h = vim.uv.fs_scandir(abs_dir)
+  if not h then
+    return {}, {}
+  end
+  local dirs, files = {}, {}
+  local cap = 80
+  while (#dirs + #files) < cap do
+    local name, ftype = vim.uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    if name:sub(1, 1) ~= "." and name ~= "__pycache__" then
+      local st = vim.uv.fs_lstat(abs_dir .. "/" .. name)
+      if st and st.type == "directory" then
+        table.insert(dirs, name)
+      elseif st and st.type == "file" then
+        table.insert(files, name)
+      end
+    end
+  end
+  table.sort(dirs)
+  table.sort(files)
+  return dirs, files
+end
+
 function M.setup_highlights()
   local defs = {
     BlueHeader = { bold = true, fg = "#79c0ff", ctermfg = 75 },
@@ -285,10 +346,7 @@ function M.build_render(data, ui_state, width)
       for _, entry in ipairs(tree_tasks) do
         local t = entry.task
         local is_sel = (ui_state.selected_task == t.task)
-        local is_exp = exp_map[t.task]
-        if is_exp == nil then
-          is_exp = is_sel
-        end
+        local is_exp = (exp_map[t.task] == true)
         local caret = is_exp and ic.down or ic.right
         local pfx = "  " .. caret .. " "
         local avail = math.max(6, width - vim.fn.strdisplaywidth(pfx) - vim.fn.strdisplaywidth(entry.mark) - 2)
@@ -305,6 +363,7 @@ function M.build_render(data, ui_state, width)
           local readme_p = tdir .. "/README.md"
           local extra_docs = list_task_extra_docs(root, t.task)
           local stages = list_task_stage_files(root, t.task)
+          local custom_dirs = list_task_custom_dirs(root, t.task)
           local ws = coord.resolve_workspace(root, t.workspace or "")
 
           local cur_file = ui_state.current_file
@@ -329,7 +388,7 @@ function M.build_render(data, ui_state, width)
           end
 
           for idx, doc in ipairs(doc_entries) do
-            local has_more = (idx < #doc_entries) or (#stages > 0) or ws.is_worktree
+            local has_more = (idx < #doc_entries) or (#stages > 0) or (#custom_dirs > 0) or ws.is_worktree
             local br = has_more and tee or ell
             local dpfx = "    " .. br .. " " .. ic.file .. " "
             push(dpfx .. truncate(doc.label, math.max(6, width - vim.fn.strdisplaywidth(dpfx))), is_cur(doc.path) and "BlueCurrentFile" or "BlueMuted", {
@@ -342,11 +401,8 @@ function M.build_render(data, ui_state, width)
 
           if #stages > 0 then
             local st_map = ui_state.expanded_stages or {}
-            local stages_exp = st_map[t.task]
-            if stages_exp == nil then
-              stages_exp = true
-            end
-            local br = ws.is_worktree and tee or ell
+            local stages_exp = (st_map[t.task] == true)
+            local br = ((#custom_dirs > 0) or ws.is_worktree) and tee or ell
             local st_ic = stages_exp and ic.down or ic.right
             local st_label = stages_exp and (st_ic .. " stages/") or string.format("%s stages/ (%d)", st_ic, #stages)
             push("    " .. br .. " " .. st_label, "BlueMuted", { kind = "toggle_stages", task = t })
@@ -375,6 +431,51 @@ function M.build_render(data, ui_state, width)
               end
             end
           end
+
+          if #custom_dirs > 0 then
+            local td_map = ui_state.expanded_task_dirs or {}
+            local function render_custom_dir(abs_dir, rel_sub, depth, is_last)
+              local dir_key = t.task .. "/" .. rel_sub
+              local d_exp = (td_map[dir_key] == true)
+              local indent = string.rep("  ", depth + 2)
+              local d_br = is_last and ell or tee
+              local d_ic = d_exp and ic.down or ic.right
+              local d_name = vim.fn.fnamemodify(rel_sub, ":t")
+              local dpfx = indent .. d_br .. " " .. d_ic .. " "
+              push(dpfx .. truncate(d_name .. "/", math.max(6, width - vim.fn.strdisplaywidth(dpfx))), "BlueMuted", {
+                kind = "toggle_task_dir",
+                task = t,
+                dir_key = dir_key,
+              })
+              if d_exp and depth < 3 then
+                local sub_dirs, sub_files = list_task_subdir_entries(abs_dir)
+                local total_children = #sub_dirs + #sub_files
+                for sd_i, sd_name in ipairs(sub_dirs) do
+                  local child_last = (sd_i == total_children)
+                  render_custom_dir(abs_dir .. "/" .. sd_name, rel_sub .. "/" .. sd_name, depth + 1, child_last)
+                end
+                for sf_i, sf_name in ipairs(sub_files) do
+                  local child_last = ((#sub_dirs + sf_i) == total_children)
+                  local c_indent = string.rep("  ", depth + 3)
+                  local c_br = child_last and ell or tee
+                  local full_fp = abs_dir .. "/" .. sf_name
+                  local fpfx = c_indent .. c_br .. " " .. ic.file .. " "
+                  push(fpfx .. truncate(sf_name, math.max(6, width - vim.fn.strdisplaywidth(fpfx))), is_cur(full_fp) and "BlueCurrentFile" or "BlueMuted", {
+                    kind = "file",
+                    task = t,
+                    path = full_fp,
+                    label = sf_name,
+                    parent_dir_key = dir_key,
+                  })
+                end
+              end
+            end
+            for cd_i, cd_name in ipairs(custom_dirs) do
+              local cd_last = (cd_i == #custom_dirs) and (not ws.is_worktree)
+              render_custom_dir(tdir .. "/" .. cd_name, cd_name, 0, cd_last)
+            end
+          end
+
           if ws.is_worktree then
             local wt_pfx = "    " .. ell .. " " .. ic.worktree .. " "
             local wt_name = vim.fn.fnamemodify(ws.path, ":t")
@@ -1695,11 +1796,12 @@ local function activate_cursor_item(focus_right)
     M.render()
     return
   elseif item.kind == "toggle_stages" and item.task then
-    local cur_st = ui.expanded_stages[item.task.task]
-    if cur_st == nil then
-      cur_st = true
-    end
+    local cur_st = (ui.expanded_stages[item.task.task] == true)
     ui.expanded_stages[item.task.task] = not cur_st
+    M.render()
+    return
+  elseif item.kind == "toggle_task_dir" and item.dir_key then
+    ui.expanded_task_dirs[item.dir_key] = not (ui.expanded_task_dirs[item.dir_key] == true)
     M.render()
     return
   elseif item.kind == "toggle_closed" then
@@ -1711,10 +1813,7 @@ local function activate_cursor_item(focus_right)
     M.render()
     return
   elseif item.kind == "space_task" and item.task then
-    local cur_exp = ui.expanded_tasks[item.task.task]
-    if cur_exp == nil then
-      cur_exp = (ui.selected_task == item.task.task)
-    end
+    local cur_exp = (ui.expanded_tasks[item.task.task] == true)
     ui.expanded_tasks[item.task.task] = not cur_exp
     ui.selected_task = item.task.task
     if not is_closed_task(item.task) then
@@ -1894,13 +1993,19 @@ local function bind_keymaps(buf)
       end
       return false
     elseif item.kind == "toggle_stages" and item.task then
-      local cur_st = ui.expanded_stages[item.task.task]
-      if cur_st == nil then
-        cur_st = true
-      end
+      local cur_st = (ui.expanded_stages[item.task.task] == true)
       local nxt = apply_val(cur_st)
       if nxt ~= cur_st then
         ui.expanded_stages[item.task.task] = nxt
+        M.render()
+        return true
+      end
+      return false
+    elseif item.kind == "toggle_task_dir" and item.dir_key then
+      local cur_d = (ui.expanded_task_dirs[item.dir_key] == true)
+      local nxt = apply_val(cur_d)
+      if nxt ~= cur_d then
+        ui.expanded_task_dirs[item.dir_key] = nxt
         M.render()
         return true
       end
@@ -1922,10 +2027,7 @@ local function bind_keymaps(buf)
       end
       return false
     elseif (item.kind == "space_task" or item.kind == "task") and item.task then
-      local cur_exp = ui.expanded_tasks[item.task.task]
-      if cur_exp == nil then
-        cur_exp = (ui.selected_task == item.task.task)
-      end
+      local cur_exp = (ui.expanded_tasks[item.task.task] == true)
       local nxt = apply_val(cur_exp)
       if nxt ~= cur_exp then
         ui.expanded_tasks[item.task.task] = nxt
@@ -1934,7 +2036,17 @@ local function bind_keymaps(buf)
       end
       return false
     elseif item.kind == "file" and mode == "close" and item.task then
-      if item.path and item.path:match("/stages/[^/]+%.md$") then
+      if item.parent_dir_key then
+        ui.expanded_task_dirs[item.parent_dir_key] = false
+        M.render()
+        for lnum, meta in pairs(ui.line_map) do
+          if meta.kind == "toggle_task_dir" and meta.dir_key == item.parent_dir_key then
+            pcall(vim.api.nvim_win_set_cursor, ui.win, { lnum, 0 })
+            break
+          end
+        end
+        return true
+      elseif item.path and item.path:match("/stages/[^/]+%.md$") then
         ui.expanded_stages[item.task.task] = false
         M.render()
         for lnum, meta in pairs(ui.line_map) do

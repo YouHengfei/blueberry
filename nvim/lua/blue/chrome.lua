@@ -265,7 +265,7 @@ function M.statusline()
   if state.active_mode == "diff" then
     local sc = escape_stl(st.diff_scope or "working")
     return string.format(
-      "%%#BluePillActive# [DIFF: %s] %%#StatusLine# blue-ui | g: scope · H: history · z: fold · v: layout · q: back %%=%%l:%%c/%%L ",
+      "%%#BluePillActive# [DIFF: %s] %%#StatusLine# blue-ui | Tab: files · z: fold · w: wrap · g: scope · H: history · v: layout · q: back %%=%%l:%%c/%%L ",
       sc
     )
   end

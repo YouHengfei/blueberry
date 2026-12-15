@@ -328,14 +328,16 @@ function M.setup(opts)
   vim.keymap.set("n", "<leader>w", function()
     local next_wrap = not vim.wo.wrap
     if vim.wo.diff then
+      vim.t.blue_diff_wrap = next_wrap
       for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
         if vim.api.nvim_win_is_valid(w) and vim.wo[w].diff then
           vim.wo[w].wrap = next_wrap
-          if next_wrap then
-            vim.wo[w].linebreak = true
-          end
+          vim.wo[w].linebreak = next_wrap
+          vim.wo[w].breakindent = next_wrap
+          vim.wo[w].smoothscroll = next_wrap
         end
       end
+      pcall(vim.cmd, "syncbind")
     else
       vim.wo.wrap = next_wrap
       if next_wrap then
@@ -343,7 +345,8 @@ function M.setup(opts)
         vim.wo.breakindent = true
       end
     end
-    vim.notify("blue: " .. (next_wrap and "[WRAP ON]" or "[WRAP OFF]"), vim.log.levels.INFO)
+    local notify = _G.BlueNotify or vim.notify
+    notify("blue: " .. (next_wrap and "[WRAP ON]" or "[WRAP OFF]"), vim.log.levels.INFO)
   end, { silent = true, desc = "Blue: Toggle line wrap" })
   vim.keymap.set("n", "<leader>?", sidebar.open_help, { silent = true, desc = "Blue: Open help cheatsheet" })
 end

@@ -5,6 +5,7 @@ local M = {}
 
 local DEFAULTS = {
   launch = {
+    command = "blue-ui",
     popup = false,
     popup_width = "92%",
     popup_height = "90%",
@@ -22,6 +23,8 @@ local DEFAULTS = {
     context_lines = 4,
     history_panel = "left", -- "left" | "bottom"
     default_scope = "auto", -- "auto" | "working" | "unpushed" | "branch" | "history"
+    auto_close_files = true, -- <CR> on a file closes left file panel for full-width diff; <Tab> re-opens it
+    wrap = true, -- dynamically wrap long lines to fit diff pane width (toggle with w or <Space>w)
   },
   keymaps = {
     quit = "q",
