@@ -501,7 +501,8 @@ assert(chrome.winbar():find("VIEW", 1, true) ~= nil, "winbar shows [VIEW] badge"
 assert(blue.set_edit_mode(sbuf, true) == true, "set_edit_mode(true) succeeds on editable file")
 assert(vim.b[sbuf].blue_edit_mode == true)
 assert(vim.wo[vim.api.nvim_get_current_win()].number == true and vim.wo[vim.api.nvim_get_current_win()].signcolumn == "yes" and vim.wo[vim.api.nvim_get_current_win()].statuscolumn == "", "[EDIT] mode restores line numbers/signcolumn and clears padding")
-assert(vim.fn.maparg("q", "n", false, true).lhs == nil, "[EDIT] mode removes q override")
+local q_edit = vim.fn.maparg("q", "n", false, true)
+assert(q_edit.lhs == nil or q_edit.buffer == 0, "[EDIT] mode removes buffer-local q override (global fallback exits EDIT safely)")
 assert(vim.fn.maparg("1", "n", false, true).lhs == nil, "[EDIT] mode frees 1/2/3 for Vim counts")
 assert(vim.fn.maparg("<C-s>", "n", false, true).lhs ~= nil, "[EDIT] mode binds <C-s>")
 assert(chrome.winbar():find("EDIT", 1, true) ~= nil, "winbar shows [EDIT] badge")
@@ -608,7 +609,7 @@ assert(ddim_hl.fg == 0x3b4261, "DiffviewDiffDeleteDim must be dimmed")
 local dw = vim.api.nvim_get_current_win()
 vim.wo[dw].diff = true
 _G.BlueApplyDiffWindowOpts(dw)
-assert(vim.wo[dw].wrap == true and vim.wo[dw].linebreak == true and vim.wo[dw].smoothscroll == true and vim.wo[dw].foldenable == true and vim.wo[dw].foldmethod == "diff" and vim.wo[dw].conceallevel == 0, "diff window must enable synced dynamic wrap and fold unchanged hunks by default")
+assert(vim.wo[dw].wrap == true and vim.wo[dw].linebreak == true and vim.wo[dw].smoothscroll == false and vim.wo[dw].foldenable == true and vim.wo[dw].foldmethod == "diff" and vim.wo[dw].conceallevel == 0, "diff window must enable synced dynamic wrap with smoothscroll=false (prevents skipcol drift) and fold unchanged hunks by default")
 assert(vim.wo[dw].number == true and vim.wo[dw].statuscolumn == "" and vim.wo[dw].signcolumn == "no", "diff window must align line numbers cleanly")
 vim.t.blue_diff_fold = false
 _G.BlueApplyDiffWindowOpts(dw)
@@ -766,6 +767,100 @@ vim.fn.writefile({{ "OK" }}, {str(out_json)!r})
         proc = self._run_nvim_lua(lua, extra_env={"BLUE_CONFIG_FILE": str(cfg_file)})
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
         self.assertEqual(out_json.read_text().strip(), "OK")
+
+    def test_stage_prefix_matching_in_coord_and_sidebar(self):
+        stage_file = self.repo / ".coworkers/tasks/api_refactor/stages/05_review_kimi_attnres.md"
+        stage_file.write_text("# Stage 5\n", encoding="utf-8")
+        out_file = self.base / "stage_match.txt"
+        lua = f"""
+local coord = require("blue.coord")
+local sidebar = require("blue.sidebar")
+local root = {str(self.repo)!r}
+
+assert(coord.stage_matches("05_review_kimi_attnres", "05_review_kimi_attnres.md") == true)
+assert(coord.stage_matches("stage_5_review_kimi_attnres", "05_review_kimi_attnres.md") == true)
+assert(coord.stage_matches("stages/05_review_kimi_attnres.md", "05_review_kimi_attnres.md") == true)
+assert(coord.stage_matches("stage_5", "05_review_kimi_attnres.md") == true)
+assert(coord.stage_matches("stage_5_other_slug", "05_review_kimi_attnres.md") == false)
+assert(coord.stage_matches("stage_4_review_kimi_attnres", "05_review_kimi_attnres.md") == false)
+assert(coord.stage_matches("single_stage", "05_review_kimi_attnres.md") == false)
+
+local fname, fullp = coord.resolve_stage_file(root, "api_refactor", "stage_5_review_kimi_attnres")
+assert(fname == "05_review_kimi_attnres.md", "expected resolved fname, got " .. tostring(fname))
+assert(fullp and fullp:match("/stages/05_review_kimi_attnres%.md$"))
+
+local bad_fname = coord.resolve_stage_file(root, "api_refactor", "stage_5_other_slug")
+assert(bad_fname == nil, "mismatched slug must not resolve")
+
+local prompt = coord.build_pickup_prompt({{
+  task = "api_refactor",
+  stage = "stage_5_review_kimi_attnres",
+  board_revision = "abcdef1234567890",
+  next = "executor — run stage 5",
+}}, root)
+assert(prompt:find("stages/05_review_kimi_attnres.md", 1, true) ~= nil, "pickup prompt must include resolved stage path: " .. prompt)
+
+local render = sidebar.build_render({{
+  root = root,
+  attention = {{ {{ task = "api_refactor", state = "ready", stage = "stage_5_review_kimi_attnres", workspace = "(current workspace)" }} }},
+  active = {{}},
+  closed = {{}},
+  claims = {{}},
+}}, {{
+  root = root,
+  selected_task = "api_refactor",
+  spaces_expanded = true,
+  expanded_tasks = {{ api_refactor = true }},
+  expanded_stages = {{ api_refactor = true }},
+}}, 44)
+
+local stage_hl_found = false
+for _, h in ipairs(render.highlights) do
+  local line = render.lines[h.line + 1] or ""
+  if line:find("05_review_kimi_attnres", 1, true) and h.hl == "BlueStageValue" then
+    stage_hl_found = true
+  end
+end
+assert(stage_hl_found, "05_review_kimi_attnres must be highlighted with BlueStageValue when Stage is stage_5_review_kimi_attnres")
+
+vim.fn.writefile({{ "OK" }}, {str(out_file)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(out_file.read_text().strip(), "OK")
+
+    def test_global_antistuck_quit_and_edit_q_recovery(self):
+        out_file = self.base / "antistuck.txt"
+        lua = f"""
+local blue = require("blue")
+local sidebar = require("blue.sidebar")
+local root = {str(self.repo)!r}
+
+-- Global q, Q, <C-q> must be registered even before any file is opened ([No Name] buffer)
+local q_map = vim.fn.maparg("q", "n", false, true)
+local Q_map = vim.fn.maparg("Q", "n", false, true)
+local cq_map = vim.fn.maparg("<C-q>", "n", false, true)
+local cq_imap = vim.fn.maparg("<C-q>", "i", false, true)
+assert(q_map and q_map.callback ~= nil, "global Normal q fallback must be bound")
+assert(Q_map and Q_map.callback ~= nil, "global Normal Q force-quit must be bound")
+assert(cq_map and cq_map.callback ~= nil, "global Normal <C-q> must be bound")
+assert(cq_imap and cq_imap.callback ~= nil, "global Insert <C-q> must be bound")
+
+-- Entering [EDIT] mode on an editable file and pressing q must safely return to [VIEW] mode instead of recording a macro
+sidebar.open(root)
+sidebar.open_file_in_right_pane(root .. "/app.py", true)
+local buf = vim.api.nvim_get_current_buf()
+assert(blue.set_edit_mode(buf, true) == true, "app.py should enter [EDIT] mode")
+assert(vim.b[buf].blue_edit_mode == true)
+vim.api.nvim_feedkeys("q", "x", false)
+assert(vim.b[buf].blue_edit_mode == false, "pressing q in Normal [EDIT] mode must return to [VIEW] mode")
+assert(vim.fn.reg_recording() == "", "pressing q must never start Vim macro recording")
+
+vim.fn.writefile({{ "OK" }}, {str(out_file)!r})
+"""
+        proc = self._run_nvim_lua(lua)
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertEqual(out_file.read_text().strip(), "OK")
 
 
 if __name__ == "__main__":

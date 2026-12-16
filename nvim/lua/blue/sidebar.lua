@@ -407,10 +407,9 @@ function M.build_render(data, ui_state, width)
             local st_label = stages_exp and (st_ic .. " stages/") or string.format("%s stages/ (%d)", st_ic, #stages)
             push("    " .. br .. " " .. st_label, "BlueMuted", { kind = "toggle_stages", task = t })
             if stages_exp then
-              local active_stage = vim.trim((t.stage or ""):gsub("`", "")):gsub("%.md$", "")
               for s_idx, fname in ipairs(stages) do
                 local stem = fname:gsub("%.md$", "")
-                local is_active = (active_stage ~= "" and stem == active_stage)
+                local is_active = coord.stage_matches(t.stage, fname)
                 local full_sp = tdir .. "/stages/" .. fname
                 local is_open = is_cur(full_sp)
                 local s_br = (s_idx < #stages) and tee or ell
@@ -1231,7 +1230,7 @@ function M.copy_pickup_prompt(task_item)
   if not t then
     return
   end
-  local prompt = coord.build_pickup_prompt(t)
+  local prompt = coord.build_pickup_prompt(t, ui.root)
   pcall(vim.fn.setreg, "+", prompt)
   pcall(vim.fn.setreg, '"', prompt)
   vim.notify("blue: copied pickup prompt for " .. t.task, vim.log.levels.INFO)
@@ -1245,9 +1244,8 @@ function M.open_stage_for_task(task_item)
   ui.selected_task = t.task
   chrome.ensure_tab(t.task)
   M.render()
-  local stage = vim.trim((t.stage or ""):gsub("`", ""))
-  local stage_path = ui.root .. "/.coworkers/tasks/" .. t.task .. "/stages/" .. stage .. ".md"
-  if stage ~= "" and stage:lower() ~= "single_stage" and vim.uv.fs_stat(stage_path) then
+  local _, stage_path = coord.resolve_stage_file(ui.root, t.task, t.stage)
+  if stage_path and vim.uv.fs_stat(stage_path) then
     open_in_right_pane(stage_path, false, true)
   else
     open_in_right_pane(ui.root .. "/.coworkers/tasks/" .. t.task .. "/README.md", false, true)
@@ -1390,17 +1388,22 @@ function M.open_diff_for_task(task_item, scope)
   if ok_dv then
     pcall(vim.cmd, "DiffviewClose")
     local esc_ws = vim.fn.fnameescape(ws.path)
+    local dv_cmd
     if scope == "unpushed" then
-      vim.cmd("DiffviewOpen -C=" .. esc_ws .. " @{u}")
+      dv_cmd = "DiffviewOpen -C=" .. esc_ws .. " @{u}"
     elseif scope == "branch" and ctx.base_branch then
-      vim.cmd("DiffviewOpen -C=" .. esc_ws .. " " .. ctx.base_branch .. "...HEAD")
+      dv_cmd = "DiffviewOpen -C=" .. esc_ws .. " " .. ctx.base_branch .. "...HEAD"
     elseif scope == "history" then
-      vim.cmd("DiffviewFileHistory -C=" .. esc_ws .. " --max-count=30")
+      dv_cmd = "DiffviewFileHistory -C=" .. esc_ws .. " --max-count=30"
     else
-      vim.cmd("DiffviewOpen -C=" .. esc_ws)
+      dv_cmd = "DiffviewOpen -C=" .. esc_ws
     end
-    pcall(vim.cmd, "redrawstatus")
-    return
+    local ok_open, open_err = pcall(vim.cmd, dv_cmd)
+    if ok_open then
+      pcall(vim.cmd, "redrawstatus")
+      return
+    end
+    notify_fit("blue: Diffview fallback (" .. tostring(open_err) .. ")", vim.log.levels.WARN)
   end
 
   local header, out = "", ""
@@ -1621,9 +1624,20 @@ local function sync_spinner()
   end
   if not ui.spinner_timer then
     ui.spinner_timer = vim.uv.new_timer()
-    ui.spinner_timer:start(180, 180, vim.schedule_wrap(function()
+    ui.spinner_timer:start(250, 250, vim.schedule_wrap(function()
       if not (ui.win and vim.api.nvim_win_is_valid(ui.win)) then
         stop_spinner()
+        return
+      end
+      -- Skip redraw/fs_stat while hidden in another tabpage (e.g., Diffview), in [Files], or inside a floating modal.
+      if ui.rail_mode ~= "board" then
+        return
+      end
+      if vim.api.nvim_win_get_tabpage(ui.win) ~= vim.api.nvim_get_current_tabpage() then
+        return
+      end
+      local cur_win = vim.api.nvim_get_current_win()
+      if cur_win and vim.api.nvim_win_is_valid(cur_win) and vim.api.nvim_win_get_config(cur_win).relative ~= "" then
         return
       end
       ui.spinner_idx = ui.spinner_idx + 1

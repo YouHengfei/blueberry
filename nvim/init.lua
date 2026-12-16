@@ -39,7 +39,7 @@ vim.opt.diffopt:append({
   "context:" .. tostring(cfg.diff.context_lines or 4),
 })
 vim.opt.scrolloff = 3
-vim.opt.scrollopt = { "ver", "hor", "jump" }
+vim.opt.scrollopt = { "ver", "hor" }
 vim.opt.mousemodel = "extend"
 vim.opt.background = "dark"
 vim.opt.showtabline = 2
@@ -159,10 +159,15 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- Native Neovim 0.10+ OSC 52 clipboard over SSH (skip in headless mode)
+-- Native Neovim 0.10+ OSC 52 clipboard over SSH (copy-only; skip in headless mode).
+-- IMPORTANT: Never wire osc52.paste() here — on tmux 3.2a / terminals without OSC 52
+-- passthrough, osc52.paste() blocks Neovim synchronously for up to 10s waiting for a reply.
 if (vim.env.SSH_CONNECTION or vim.env.SSH_TTY) and #vim.api.nvim_list_uis() > 0 then
   local ok_osc, osc52 = pcall(require, "vim.ui.clipboard.osc52")
   if ok_osc then
+    local function paste_local()
+      return { vim.fn.split(vim.fn.getreg('"'), "\n", 1), vim.fn.getregtype('"') }
+    end
     vim.g.clipboard = {
       name = "OSC 52",
       copy = {
@@ -170,8 +175,8 @@ if (vim.env.SSH_CONNECTION or vim.env.SSH_TTY) and #vim.api.nvim_list_uis() > 0 
         ["*"] = osc52.copy("*"),
       },
       paste = {
-        ["+"] = osc52.paste("+"),
-        ["*"] = osc52.paste("*"),
+        ["+"] = paste_local,
+        ["*"] = paste_local,
       },
     }
   end
@@ -296,6 +301,8 @@ local function apply_diff_window_opts(win, buf)
 
   -- Synced dynamic wrapping on both diff panes so long lines adapt to window width
   -- instead of being clipped by the adjacent pane (toggle anytime with w or <Space>w).
+  -- Always keep smoothscroll=false in diff panes: smoothscroll introduces per-window
+  -- skipcol offsets on wrapped lines that Neovim's scrollbind does not mirror across panes.
   local want_wrap = vim.t.blue_diff_wrap
   if want_wrap == nil then
     want_wrap = (bcfg.get().diff.wrap ~= false)
@@ -303,7 +310,7 @@ local function apply_diff_window_opts(win, buf)
   vim.wo[win].wrap = want_wrap
   vim.wo[win].linebreak = want_wrap
   vim.wo[win].breakindent = want_wrap
-  vim.wo[win].smoothscroll = want_wrap
+  vim.wo[win].smoothscroll = false
 
   if not is_single_pane and not is_empty_diff_buf and (vim.wo[win].diff or in_active_diffview_tab()) then
     local want_fold = vim.t.blue_diff_fold
@@ -454,10 +461,13 @@ vim.api.nvim_create_autocmd("SwapExists", {
     vim.v.swapchoice = "e"
   end,
 })
-vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufEnter" }, {
   group = protect_group,
   callback = function(ev)
     local buf = ev.buf
+    if not buf or not vim.api.nvim_buf_is_valid(buf) then
+      return
+    end
     local name = vim.api.nvim_buf_get_name(buf)
     if is_protected_path(name) then
       vim.bo[buf].swapfile = false
@@ -472,7 +482,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
       vim.bo[buf].modifiable = false
       vim.bo[buf].readonly = true
     end
-    if vim.bo[buf].buftype == "" then
+    if vim.bo[buf].buftype == "" and not in_active_diffview_tab() and not name:match("^diffview://") then
       attach_viewer(buf)
     end
   end,
@@ -574,14 +584,13 @@ vim.api.nvim_create_autocmd("WinScrolled", {
     if #diff_wins < 2 then
       return
     end
-    -- When mouse wheel scrolls an unfocused diff pane, Neovim does not auto-syncbind peers.
-    if swin ~= vim.api.nvim_get_current_win() then
-      syncing_scroll = true
-      pcall(vim.api.nvim_win_call, swin, function()
-        pcall(vim.cmd, "syncbind")
-      end)
-      syncing_scroll = false
-    end
+    -- Re-sync peer diff panes on every scroll event (Ctrl-d/Ctrl-u, mouse wheel, actions.scroll_view)
+    -- so topline and topfill never drift apart between left and right panes.
+    syncing_scroll = true
+    pcall(vim.api.nvim_win_call, swin, function()
+      pcall(vim.cmd, "syncbind")
+    end)
+    syncing_scroll = false
   end,
 })
 

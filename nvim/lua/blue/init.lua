@@ -324,7 +324,44 @@ function M.setup(opts)
   end, { silent = true, desc = "Blue: Toggle Edit/View or Files mode" })
   vim.keymap.set("n", "<Tab>", sidebar.toggle_focus, { silent = true, desc = "Blue: Toggle sidebar/right pane" })
   vim.keymap.set("n", "<S-Tab>", function() chrome.cycle_tab(1) end, { silent = true, desc = "Blue: Next open task tab" })
-  vim.keymap.set("n", "<C-q>", sidebar.quit_all, { silent = true, desc = "Blue: Quit cockpit" })
+  -- Global anti-stuck exit fallbacks:
+  -- 1) `q` never falls through to Vim macro recording on unmapped/unnamed/auxiliary buffers
+  -- 2) `Q` and `<C-q>` always exit blue-ui immediately from any pane or mode
+  local quit_key = (bcfg.get().keymaps and bcfg.get().keymaps.quit) or "q"
+  local function smart_global_quit()
+    local buf = vim.api.nvim_get_current_buf()
+    if vim.b[buf].blue_edit_mode == true then
+      M.set_edit_mode(buf, false)
+      vim.notify("blue: back in [VIEW] mode — press '" .. quit_key .. "' again to quit", vim.log.levels.INFO)
+      return
+    end
+    local ok_dv, dv_lib = pcall(require, "diffview.lib")
+    if ok_dv and type(dv_lib.get_current_view) == "function" and dv_lib.get_current_view() ~= nil then
+      sidebar.close_diff_and_return_board()
+      return
+    end
+    local win = vim.api.nvim_get_current_win()
+    if vim.api.nvim_win_get_config(win).relative ~= "" then
+      pcall(vim.api.nvim_win_close, win, true)
+      return
+    end
+    local bt = vim.bo[buf].buftype
+    if bt == "quickfix" or bt == "help" then
+      pcall(vim.api.nvim_win_close, win, false)
+      return
+    end
+    sidebar.quit_all()
+  end
+  vim.keymap.set("n", quit_key, smart_global_quit, { silent = true, nowait = true, desc = "Blue: Smart quit (never macro-record)" })
+  if quit_key ~= "q" then
+    vim.keymap.set("n", "q", smart_global_quit, { silent = true, nowait = true, desc = "Blue: Smart quit (never macro-record)" })
+  end
+  vim.keymap.set({ "n", "v", "x" }, "Q", sidebar.quit_all, { silent = true, nowait = true, desc = "Blue: Force quit cockpit" })
+  vim.keymap.set({ "n", "v", "x" }, "<C-q>", sidebar.quit_all, { silent = true, desc = "Blue: Quit cockpit" })
+  vim.keymap.set("i", "<C-q>", function()
+    vim.cmd("stopinsert")
+    sidebar.quit_all()
+  end, { silent = true, desc = "Blue: Quit cockpit from insert mode" })
   vim.keymap.set("n", "<leader>w", function()
     local next_wrap = not vim.wo.wrap
     if vim.wo.diff then
@@ -334,7 +371,7 @@ function M.setup(opts)
           vim.wo[w].wrap = next_wrap
           vim.wo[w].linebreak = next_wrap
           vim.wo[w].breakindent = next_wrap
-          vim.wo[w].smoothscroll = next_wrap
+          vim.wo[w].smoothscroll = false
         end
       end
       pcall(vim.cmd, "syncbind")

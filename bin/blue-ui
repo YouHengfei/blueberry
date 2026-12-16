@@ -437,6 +437,11 @@ fi
 NVIM_ARGS=(-u "$NVIM_INIT")
 (( READONLY == 1 )) && NVIM_ARGS+=(-R)
 
+# Disable XON/XOFF flow control on interactive TTYs so <C-s> (save/submit) never freezes output.
+if [[ -t 0 ]]; then
+  stty -ixon 2>/dev/null || true
+fi
+
 if (( DO_CHECKHEALTH == 1 )); then
   exec nvim "${NVIM_ARGS[@]}" "+checkhealth blue" "${EXTRA_ARGS[@]}"
 fi

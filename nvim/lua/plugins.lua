@@ -98,6 +98,13 @@ function M.setup(repo_nvim_dir)
           end
         end
 
+        local function quit_blue()
+          local ok_sb, sb = pcall(require, "blue.sidebar")
+          if ok_sb and type(sb.quit_all) == "function" then
+            sb.quit_all()
+          end
+        end
+
         local function disable_render_markdown(bufnr)
           if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
             return
@@ -152,7 +159,7 @@ function M.setup(repo_nvim_dir)
               vim.wo[w].wrap = want_wrap
               vim.wo[w].linebreak = want_wrap
               vim.wo[w].breakindent = want_wrap
-              vim.wo[w].smoothscroll = want_wrap
+              vim.wo[w].smoothscroll = false
               vim.wo[w].conceallevel = 0
             end
             return
@@ -331,7 +338,7 @@ function M.setup(repo_nvim_dir)
             vim.wo[w].wrap = nxt
             vim.wo[w].linebreak = nxt
             vim.wo[w].breakindent = nxt
-            vim.wo[w].smoothscroll = nxt
+            vim.wo[w].smoothscroll = false
           end
           sync_diff_panes(false)
           local notify = _G.BlueNotify or vim.notify
@@ -459,6 +466,7 @@ function M.setup(repo_nvim_dir)
               { "n", diff_fold_key, toggle_diff_fold, { desc = "Toggle changed-hunks / full file diff" } },
               { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview file panel" } },
               { "n", "q", close_dv, { desc = "Close Diffview and return to Board" } },
+              { "n", "Q", quit_blue, { desc = "Quit blue-ui immediately" } },
             },
             file_panel = {
               { "n", "1", function() switch_blue_mode("board") end, { desc = "Switch to Board mode" } },
@@ -467,8 +475,8 @@ function M.setup(repo_nvim_dir)
               { "n", "<cr>", function() open_and_focus_diff(true) end, { desc = "Open diff, close file panel, focus code pane (or toggle folder)" } },
               { "n", "<space>", space_fold_or_preview, { desc = "Fold/unfold folder or preview diff" } },
               { "n", "<2-LeftMouse>", function() open_and_focus_diff(true) end, { desc = "Open diff, close file panel, focus code pane" } },
-              { "n", "<c-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
-              { "n", "<c-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
+              { "n", "<c-u>", function() actions.scroll_view(-0.5); vim.schedule(sync_diff_panes) end, { desc = "Scroll diff view up" } },
+              { "n", "<c-d>", function() actions.scroll_view(0.5); vim.schedule(sync_diff_panes) end, { desc = "Scroll diff view down" } },
               { "n", "<left>", actions.close_fold, { desc = "Collapse folder" } },
               { "n", "<right>", actions.open_fold, { desc = "Expand folder" } },
               { "n", "o", actions.toggle_fold, { desc = "Toggle folder fold" } },
@@ -477,6 +485,7 @@ function M.setup(repo_nvim_dir)
               { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview file panel" } },
               { "n", "<tab>", function() focus_diff_code_pane(true) end, { desc = "Close file panel and focus diff code pane" } },
               { "n", "q", close_dv, { desc = "Close Diffview" } },
+              { "n", "Q", quit_blue, { desc = "Quit blue-ui immediately" } },
               { "n", "<esc>", close_dv, { desc = "Close Diffview" } },
             },
             file_history_panel = {
@@ -486,8 +495,8 @@ function M.setup(repo_nvim_dir)
               { "n", "<cr>", function() open_and_focus_diff(true) end, { desc = "Open commit diff, close panel, focus code pane" } },
               { "n", "<space>", space_fold_or_preview, { desc = "Fold/unfold commit or preview diff" } },
               { "n", "<2-LeftMouse>", function() open_and_focus_diff(true) end, { desc = "Open commit diff, close panel, focus code pane" } },
-              { "n", "<c-u>", function() actions.scroll_view(-0.5) end, { desc = "Scroll diff view up" } },
-              { "n", "<c-d>", function() actions.scroll_view(0.5) end, { desc = "Scroll diff view down" } },
+              { "n", "<c-u>", function() actions.scroll_view(-0.5); vim.schedule(sync_diff_panes) end, { desc = "Scroll diff view up" } },
+              { "n", "<c-d>", function() actions.scroll_view(0.5); vim.schedule(sync_diff_panes) end, { desc = "Scroll diff view down" } },
               { "n", "<left>", actions.close_fold, { desc = "Collapse commit" } },
               { "n", "<right>", actions.open_fold, { desc = "Expand commit" } },
               { "n", "o", actions.toggle_fold, { desc = "Toggle commit fold" } },
@@ -496,6 +505,7 @@ function M.setup(repo_nvim_dir)
               { "n", "b", function() actions.toggle_files(); vim.schedule(sync_diff_panes) end, { desc = "Toggle Diffview history panel" } },
               { "n", "<tab>", function() focus_diff_code_pane(true) end, { desc = "Close history panel and focus diff code pane" } },
               { "n", "q", close_dv, { desc = "Close history" } },
+              { "n", "Q", quit_blue, { desc = "Quit blue-ui immediately" } },
               { "n", "<esc>", close_dv, { desc = "Close history" } },
             },
           },
@@ -540,6 +550,15 @@ function M.setup(repo_nvim_dir)
               pending_close_panel = false
               last_diff_pair_key = nil
               last_jumped_file_key = nil
+              vim.schedule(function()
+                local buf = vim.api.nvim_get_current_buf()
+                if buf and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "" then
+                  local ok_b, blue = pcall(require, "blue")
+                  if ok_b and type(blue.attach_viewer_mode) == "function" then
+                    blue.attach_viewer_mode(buf)
+                  end
+                end
+              end)
             end,
             diff_buf_win_enter = function(bufnr, winid)
               disable_render_markdown(bufnr)
@@ -600,18 +619,19 @@ function M.setup(repo_nvim_dir)
                     vim.cmd("normal! w")
                   end
                 end, map_opts)
+                vim.keymap.set("n", "Q", quit_blue, map_opts)
                 vim.keymap.set("n", "1", function()
-                  if in_diffview_tab() then
+                  if in_diffview_tab() or vim.b[bufnr].blue_edit_mode ~= true then
                     switch_blue_mode("board")
                   end
                 end, map_opts)
                 vim.keymap.set("n", "2", function()
-                  if in_diffview_tab() then
+                  if in_diffview_tab() or vim.b[bufnr].blue_edit_mode ~= true then
                     switch_blue_mode("files")
                   end
                 end, map_opts)
                 vim.keymap.set("n", "3", function()
-                  if in_diffview_tab() then
+                  if in_diffview_tab() or vim.b[bufnr].blue_edit_mode ~= true then
                     switch_blue_mode("diff")
                   end
                 end, map_opts)
@@ -641,6 +661,21 @@ function M.setup(repo_nvim_dir)
                     sb.open_diff_for_task(nil, "history")
                   end
                 end, map_opts)
+                -- Synchronized half-page/full-page scrolling inside side-by-side diff panes:
+                -- execute native scroll then immediately syncbind so left/right toplines never drift.
+                local function synced_scroll(raw_keys)
+                  return function()
+                    local cnt = vim.v.count > 0 and tostring(vim.v.count) or ""
+                    pcall(vim.cmd, "normal! " .. cnt .. raw_keys)
+                    if in_diffview_tab() and vim.wo.diff then
+                      pcall(vim.cmd, "syncbind")
+                    end
+                  end
+                end
+                vim.keymap.set("n", "<C-d>", synced_scroll("\4"), map_opts)
+                vim.keymap.set("n", "<C-u>", synced_scroll("\21"), map_opts)
+                vim.keymap.set("n", "<C-f>", synced_scroll("\6"), map_opts)
+                vim.keymap.set("n", "<C-b>", synced_scroll("\2"), map_opts)
               end
             end,
           },

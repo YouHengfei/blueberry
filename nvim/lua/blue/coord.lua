@@ -126,7 +126,92 @@ function M.normalize_entry_text(lines)
   return text, nil
 end
 
-function M.build_pickup_prompt(task_item)
+local function parse_stage_key(raw)
+  local clean = vim.trim(tostring(raw or "")):gsub("`", ""):lower()
+  clean = clean:gsub("\\", "/")
+  clean = clean:gsub("^.*/", "")
+  clean = clean:gsub("%.md$", "")
+  if clean == "" or clean == "single_stage" then
+    return nil, clean
+  end
+  local num, slug = clean:match("^stage[_-]?(%d+)[_-]?(.*)$")
+  if not num then
+    num, slug = clean:match("^(%d+)[_-]?(.*)$")
+  end
+  if not num then
+    return nil, clean
+  end
+  slug = (slug or ""):gsub("%-", "_"):gsub("^_+", ""):gsub("_+$", "")
+  return { num = tonumber(num), slug = slug }, clean
+end
+
+--- Return true when a Stage board value matches a stages/*.md filename.
+--- Supports exact stems (`02_foo`), paths (`stages/02_foo.md`), and common
+--- `stage_N_slug` / `stage_N` variants matching `0N_slug.md`.
+function M.stage_matches(active_stage_raw, filename)
+  if not active_stage_raw or not filename then
+    return false
+  end
+  local a_key, a_clean = parse_stage_key(active_stage_raw)
+  if a_clean == "" or a_clean == "single_stage" then
+    return false
+  end
+  local f_key, f_clean = parse_stage_key(filename)
+  if a_clean == f_clean then
+    return true
+  end
+  if a_key and f_key and a_key.num == f_key.num then
+    return a_key.slug == "" or a_key.slug == f_key.slug
+  end
+  return false
+end
+
+--- Resolve active Stage value to a concrete filename under .coworkers/tasks/<id>/stages/.
+function M.resolve_stage_file(root, task_id, active_stage_raw)
+  if not root or not task_id or not active_stage_raw then
+    return nil
+  end
+  local _, clean = parse_stage_key(active_stage_raw)
+  if clean == "" or clean == "single_stage" then
+    return nil
+  end
+  local stages_dir = root .. "/.coworkers/tasks/" .. task_id .. "/stages"
+  local direct = stages_dir .. "/" .. clean .. ".md"
+  local st = vim.uv.fs_stat(direct)
+  if st and st.type == "file" then
+    return clean .. ".md", direct
+  end
+  local h = vim.uv.fs_scandir(stages_dir)
+  if not h then
+    return nil
+  end
+  local files = {}
+  while true do
+    local name, ftype = vim.uv.fs_scandir_next(h)
+    if not name then
+      break
+    end
+    if name:sub(1, 1) ~= "." and name:match("%.md$") and (ftype == "file" or ftype == nil) then
+      local fst = vim.uv.fs_stat(stages_dir .. "/" .. name)
+      if fst and fst.type == "file" then
+        table.insert(files, name)
+      end
+    end
+  end
+  table.sort(files)
+  local matches = {}
+  for _, fname in ipairs(files) do
+    if M.stage_matches(active_stage_raw, fname) then
+      table.insert(matches, fname)
+    end
+  end
+  if #matches == 1 then
+    return matches[1], stages_dir .. "/" .. matches[1]
+  end
+  return nil
+end
+
+function M.build_pickup_prompt(task_item, root)
   if not task_item or not task_item.task then
     return ""
   end
@@ -134,8 +219,13 @@ function M.build_pickup_prompt(task_item)
   local board = ".coworkers/tasks/" .. tid .. "/state.md"
   local stage = vim.trim((task_item.stage or ""):gsub("`", ""))
   local stage_part = ""
-  if stage ~= "" and stage:lower() ~= "single_stage" and stage:match("^%d%d_[a-z0-9][a-z0-9_-]*$") then
-    stage_part = " and .coworkers/tasks/" .. tid .. "/stages/" .. stage .. ".md"
+  if stage ~= "" and stage:lower() ~= "single_stage" then
+    local resolved_fname = root and M.resolve_stage_file(root, tid, stage) or nil
+    if resolved_fname then
+      stage_part = " and .coworkers/tasks/" .. tid .. "/stages/" .. resolved_fname
+    elseif stage:match("^%d%d_[a-z0-9][a-z0-9_-]*$") then
+      stage_part = " and .coworkers/tasks/" .. tid .. "/stages/" .. stage .. ".md"
+    end
   end
   local rev = (task_item.board_revision or ""):sub(1, 12)
   local rev_part = rev ~= "" and (" (rev=" .. rev .. ")") or ""
