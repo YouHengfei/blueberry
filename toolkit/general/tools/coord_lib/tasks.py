@@ -52,6 +52,62 @@ from .validation import (
 )
 
 
+STAGE_PREFIX_RE = re.compile(r"^(?:stage[_-]?)?(\d+)(?:[_-](.*))?$")
+
+
+def _parse_stage_key(name):
+    clean = name.strip().lower()
+    if clean.endswith(".md"):
+        clean = clean[:-3]
+    m = STAGE_PREFIX_RE.fullmatch(clean)
+    if not m:
+        return None
+    num = int(m.group(1))
+    slug = (m.group(2) or "").replace("-", "_").strip("_")
+    return num, slug
+
+
+def _resolve_stage_file(root, task, stage_val):
+    """Resolve Stage field value to a stage file under .coworkers/tasks/<task>/stages/.
+
+    Supports exact stems (`02_foo`), paths (`stages/02_foo.md`), and common
+    `stage_N_slug` / `stage_N` variants matching `0N_slug.md`.
+    Returns `(stage_rel, stage_path, stage_exists)` or `(None, None, None)`.
+    """
+    raw = (stage_val or "").strip("` ").strip()
+    if not raw or raw.lower() == "single_stage":
+        return None, None, None
+    norm = raw.replace("\\", "/")
+    if "/" in norm:
+        norm = norm.rsplit("/", 1)[-1]
+    if not (NUMBERED_STAGE.fullmatch(norm) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", norm)):
+        return None, None, None
+    fname = norm if norm.endswith(".md") else f"{norm}.md"
+    direct_rel = f".coworkers/tasks/{task}/stages/{fname}"
+    direct_path = root / direct_rel
+    if direct_path.exists() and not direct_path.is_symlink() and direct_path.is_file():
+        return direct_rel, str(direct_path), True
+
+    target_key = _parse_stage_key(norm)
+    stages_dir = root / f".coworkers/tasks/{task}/stages"
+    if target_key is not None and stages_dir.is_dir() and not stages_dir.is_symlink():
+        t_num, t_slug = target_key
+        matches = []
+        for entry in sorted(stages_dir.iterdir(), key=lambda p: p.name):
+            if entry.name.startswith(".") or not entry.name.endswith(".md") or entry.is_symlink() or not entry.is_file():
+                continue
+            cand_key = _parse_stage_key(entry.name)
+            if cand_key is None:
+                continue
+            c_num, c_slug = cand_key
+            if c_num == t_num and (t_slug == "" or t_slug == c_slug):
+                matches.append(entry)
+        if len(matches) == 1:
+            rel = f".coworkers/tasks/{task}/stages/{matches[0].name}"
+            return rel, str(matches[0]), True
+    return direct_rel, str(direct_path), False
+
+
 class TasksMixin:
     def status(self, include_closed=False, attention=False):
         """Read-only cross-task and claims summary; reads only tasks/*/state.md and shared/README.md."""
@@ -177,16 +233,7 @@ class TasksMixin:
         state_val = fields.get("State", "")
         state_low = state_val.strip().lower()
         stage_val = fields.get("Stage", "").strip("` ")
-        stage_path = None
-        stage_exists = None
-        stage_rel = None
-        if stage_val and stage_val.lower() != "single_stage":
-            if NUMBERED_STAGE.fullmatch(stage_val) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", stage_val):
-                fname = stage_val if stage_val.endswith(".md") else f"{stage_val}.md"
-                stage_rel = f".coworkers/tasks/{task}/stages/{fname}"
-                sp = self.root / stage_rel
-                stage_path = str(sp)
-                stage_exists = sp.exists() and not sp.is_symlink() and sp.is_file()
+        stage_rel, stage_path, stage_exists = _resolve_stage_file(self.root, task, stage_val)
 
         shared_status = "ok"
         task_claims = []
@@ -389,13 +436,21 @@ class TasksMixin:
     def record_entry(self, task, kind, actor, message, state=None, next_action=None,
                      stage=None, blocker=None, print_prompt=False, expected=None,
                      op_id=None, planner=None, owner=None, add_executor=None,
-                     remove_executor=None, reviewer=None, maintenance=False, reopen=False):
+                     remove_executor=None, reviewer=None, maintenance=False, reopen=False,
+                     decisions=None):
         """Atomically append a timestamped handoff or decision and optionally update state fields."""
         check_task(task)
         cell(actor)
         entry_text(message, label="--msg")
         if kind not in ("handoff", "decision"):
             raise CoordinationError("kind must be handoff or decision")
+        extra_decisions = []
+        if decisions:
+            if kind != "handoff":
+                raise CoordinationError("--decision is only supported with handoff")
+            for dec in decisions:
+                entry_text(dec, label="--decision")
+                extra_decisions.append(dec)
         if state is not None:
             if state in TERMINAL_STATES:
                 raise CoordinationError(
@@ -428,7 +483,9 @@ class TasksMixin:
         board = task_board_rel(task)
         heading = "## Handoffs" if kind == "handoff" else "## Decisions"
         op_suffix = f" [op:{op_id}]" if op_id else ""
-        entry = f"- {datetime.now().strftime('%Y-%m-%d %H:%M')} {actor} — {message}{op_suffix}"
+        now_stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        entry = f"- {now_stamp} {actor} — {message}{op_suffix}"
+        decision_entries = [f"- {now_stamp} {actor} — {dec}{op_suffix}" for dec in extra_decisions]
         prev_stage = None
         prev_board_mtime = None
         reopened_goal = None
@@ -537,6 +594,8 @@ class TasksMixin:
                     cs_end = _update_section_field(lines, cs_start, cs_end, "Next", next_action)
                 if blocker is not None:
                     _update_section_field(lines, cs_start, cs_end, "Blocked by / Unblock", blocker)
+            for dec_entry in decision_entries:
+                _append_section_line(lines, "## Decisions", dec_entry)
             _append_section_line(lines, heading, entry)
             new_text = "\n".join(lines) + "\n"
             encoded = new_text.encode("utf-8")
@@ -557,6 +616,8 @@ class TasksMixin:
         rev_hex = revision(encoded)
         out = {"task": task, "kind": kind, "entry": entry, "revision": rev_hex,
                "state": fields.get("State", ""), "next": fields.get("Next", "")}
+        if decision_entries:
+            out["decision_entries"] = decision_entries
         warnings = _board_warnings(
             task, new_text, len(encoded), root=self.root, kind=kind,
             prev_stage=prev_stage, new_stage=stage, prev_board_mtime=prev_board_mtime,
@@ -567,8 +628,9 @@ class TasksMixin:
             nxt = fields.get("Next", "continue task")
             cur_stage = fields.get("Stage", "").strip("` ")
             stage_part = ""
-            if cur_stage and cur_stage.lower() != "single_stage" and NUMBERED_STAGE.fullmatch(cur_stage):
-                stage_part = f" and .coworkers/tasks/{task}/stages/{cur_stage}.md"
+            resolved_rel, _, resolved_exists = _resolve_stage_file(self.root, task, cur_stage)
+            if resolved_rel and (resolved_exists or NUMBERED_STAGE.fullmatch(cur_stage)):
+                stage_part = f" and {resolved_rel}"
             out["pickup_prompt"] = (
                 f"Work on task {task}: read COWORKERS.md and {board}{stage_part} (rev={rev_hex[:12]}), "
                 f"then pick up Next ({nxt})."

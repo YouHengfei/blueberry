@@ -1538,6 +1538,65 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(txt.returncode, 0, txt.stderr)
         self.assertIn("Manifest written: .coworkers/install-manifest.json", txt.stdout)
 
+    def test_handoff_with_atomic_decision_and_stage_prefix_resolution(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text()
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        init = self.store.init_task("arloop_case", "Test atomic decision and stage matching", "planner/p1")
+        rev = init["revision"]
+
+        stage_file = self.root / ".coworkers/tasks/arloop_case/stages/05_review_kimi_attnres.md"
+        stage_file.write_text("# Stage 5\n", encoding="utf-8")
+
+        # Atomically append two Decisions + one Handoff + stage_5_* naming in a single CAS-guarded command.
+        res = self.cli(
+            "handoff",
+            "--task", "arloop_case",
+            "--by", "planner/p1",
+            "--expected", rev,
+            "--state", "ready",
+            "--stage", "stage_5_review_kimi_attnres",
+            "--next", "executor — run stage 5",
+            "--decision", "Reuse kimi_k3 attn_res on CUDA",
+            "--decision", "Replace ARLoopRMSNorm with vLLM RMSNorm",
+            "--msg", "Committed review fixes and prepared Stage 5 plan",
+            "--print-prompt",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = json.loads(res.stdout)
+        self.assertEqual(len(out["decision_entries"]), 2)
+        self.assertIn("Reuse kimi_k3 attn_res on CUDA", out["decision_entries"][0])
+        self.assertIn("Replace ARLoopRMSNorm with vLLM RMSNorm", out["decision_entries"][1])
+        self.assertIn(".coworkers/tasks/arloop_case/stages/05_review_kimi_attnres.md", out["pickup_prompt"])
+
+        board_text = (self.root / ".coworkers/tasks/arloop_case/state.md").read_text(encoding="utf-8")
+        self.assertIn("Reuse kimi_k3 attn_res on CUDA", board_text)
+        self.assertIn("Replace ARLoopRMSNorm with vLLM RMSNorm", board_text)
+        self.assertIn("Committed review fixes and prepared Stage 5 plan", board_text)
+
+        # status --task resolves stage_5_review_kimi_attnres -> stages/05_review_kimi_attnres.md cleanly.
+        st = self.cli("status", "--task", "arloop_case")
+        self.assertEqual(st.returncode, 0, st.stderr)
+        st_data = json.loads(st.stdout)
+        self.assertTrue(st_data["stage_exists"])
+        self.assertTrue(st_data["stage_path"].endswith(".coworkers/tasks/arloop_case/stages/05_review_kimi_attnres.md"))
+        self.assertFalse(any("missing active stage plan" in w for w in st_data.get("readiness_warnings", [])))
+
+        # Negative case: mismatched slug must NOT falsely resolve to 05_review_kimi_attnres.md.
+        self.store.record_entry(
+            "arloop_case", "handoff", "planner/p1", "Set bogus stage",
+            stage="stage_5_wrong_slug",
+        )
+        st_bad = json.loads(self.cli("status", "--task", "arloop_case").stdout)
+        self.assertFalse(st_bad["stage_exists"])
+        self.assertTrue(any("missing active stage plan" in w for w in st_bad.get("readiness_warnings", [])))
+
+        # Negative case: invalid empty --decision rejected.
+        bad_dec = self.cli(
+            "handoff", "--task", "arloop_case", "--by", "planner/p1",
+            "--decision", "   ", "--msg", "Should fail",
+        )
+        self.assertEqual(bad_dec.returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

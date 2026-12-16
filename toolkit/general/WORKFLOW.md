@@ -8,9 +8,9 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
 - **Select:** Explicit task wins; else keep session's task. If unclear, offer matching
   tasks, `snake_case` ID (≤64 chars), or discussion-only; never infer by recency.
 - **Load selectively:** Read `tasks/<id>/state.md` and active `stages/NN_*.md` on entry;
-  read `runs/`, prior stages, `README.md`, `history.md` or `shared/` on demand—never
-  bulk-scan tasks, stages or `runs/`.
-- **Create / fork:** After approval, run `init-task` or `fork-task` / `/fork-task`
+  read `runs/`, prior stages, `README.md`, `history.md`, `shared/` on demand—never
+  bulk-scan.
+- **Create / fork:** After approval, run `init-task` or `fork-task`/`/fork-task`
   (origin untouched). Bind task, role, session; reconfirm and re-read `WORKFLOW.md`
   after `/compact` or layout updates.
 
@@ -33,7 +33,7 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
   jobs/`runs/`; must not weaken acceptance checks without Planner approval. Stop/replan
   on invalidating findings. Planner treats Executor conclusions with reservation and
   independently verifies actual code diffs, test assertions, raw outputs—
-  Passing tests alone do not establish acceptance. Reviewer is optional (ideal for core code).
+  Passing tests alone do not establish acceptance. Reviewer optional (core code).
 
 ## 3. Writing, deliverables and records
 
@@ -43,13 +43,14 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
   `.coworkers/.locks/`; ignored via `/.coworkers/`. Never rename IDs or copy plans into `state.md`.
 - **Path parity:** Multi-stage tasks (past `single_stage`) write `stages/NN_*.md` and
   reconcile `tasks/<id>/README.md` at stage boundaries—even when Planner executes
-  directly. Never keep plans/reviews only in `runs/`; mirror cited paths verbatim in
+  directly. Never keep plans/reviews only in `runs/`; mirror cited paths in
   `stages/NN_*.md` and `README.md`.
-- **History & boundaries:** Bottom is latest (`YYYY-MM-DD HH:MM`); never re-sort or invent
-  times. Run `coord.py decide` on approved architecture/scope/UX decisions (survives
-  `compact-task`). Run `coord.py handoff` before replying after verified edits, stage
-  changes or commits—incl. uncommitted `solo` checkpoints and plan final steps. Skip only
-  pure Q&A or read-only exploration.
+- **History & transitions:** Bottom is latest (`YYYY-MM-DD HH:MM`); never re-sort/invent
+  times. Set `State: running` (`handoff --state running`) at implementation/run start,
+  transitioning on completion. Log approved architecture/scope/UX choices via `decide`
+  (or `handoff --decision`)—never skip `decide` when running `handoff`. Run `handoff`
+  before replying after verified edits, stage changes or commits (incl. `solo`/plans);
+  skip only pure Q&A/read-only work.
 
 ## 4. Parallel work and claims
 

@@ -30,6 +30,7 @@ from .markdown import (
     _section_has_table_task,
     _strip_markdown_code,
 )
+from .tasks import _resolve_stage_file
 from .validation import check_task, task_board_rel
 
 
@@ -297,9 +298,9 @@ class AuditMixin:
                     warnings.append(f"{tid}: missing task overview .coworkers/tasks/{tid}/README.md")
 
                 if stage_val and stage_val.lower() != "single_stage" and NUMBERED_STAGE.fullmatch(stage_val):
-                    sp = self.root / f".coworkers/tasks/{tid}/stages/{stage_val}.md"
-                    if not (sp.exists() and not sp.is_symlink() and sp.is_file()):
-                        warnings.append(f"{tid}: missing active stage plan .coworkers/tasks/{tid}/stages/{stage_val}.md")
+                    resolved_rel, _, resolved_exists = _resolve_stage_file(self.root, tid, stage_val)
+                    if resolved_rel and not resolved_exists:
+                        warnings.append(f"{tid}: missing active stage plan {resolved_rel}")
 
                 handoffs = len(_extract_section_bullets(text, "## Handoffs"))
                 decisions = len(_extract_section_bullets(text, "## Decisions"))

@@ -27,8 +27,8 @@ python3 .coworkers/tools/coord.py status --format text [--all] [--attention]
 python3 .coworkers/tools/coord.py init-task --task <id> --goal '<summary>' [--mode cowork|solo] --planner <role/session>
 python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> [--goal '<summary>'] [--mode cowork|solo] --planner <role/session> [--context '<brief>'] [--copy-decisions]
 
-# Atomic handoff/decision (optional --expected <sha256>, --op-id, --msg-file, role flags, --maintenance/--reopen)
-python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> [--expected <sha256>] --state review --next '<owner — action>' --msg '<outcome>' --print-prompt
+# Atomic handoff/decision (optional --expected <sha256>, --op-id, --msg-file, --decision, role flags, --maintenance/--reopen)
+python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> [--expected <sha256>] --state running|review --next '<owner — action>' [--decision '<decision; rationale>'] --msg '<outcome>' --print-prompt
 python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> [--expected <sha256>] --msg '<decision; rationale; evidence>'
 
 # Compact history, close task (required for done/cancelled), audit & 3-way install diff

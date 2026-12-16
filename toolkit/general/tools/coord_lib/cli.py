@@ -98,6 +98,8 @@ def main(argv=None, store_cls=None):
             p.add_argument("--add-executor", default=None, help="add executor label to Executors")
             p.add_argument("--remove-executor", default=None, help="remove executor label from Executors")
             p.add_argument("--reviewer", default=None, help="update Reviewer label")
+            p.add_argument("--decision", dest="decisions", action="append", default=None,
+                           help="atomically append an approved decision to ## Decisions alongside this handoff (repeatable)")
             p.add_argument("--print-prompt", action="store_true", help="include 1-line pickup prompt")
     p_compact = commands.add_parser("compact-task")
     p_compact.add_argument("--task", required=True)
@@ -190,6 +192,7 @@ def main(argv=None, store_cls=None):
                 remove_executor=getattr(args, "remove_executor", None),
                 reviewer=getattr(args, "reviewer", None),
                 maintenance=args.maintenance, reopen=args.reopen,
+                decisions=getattr(args, "decisions", None),
             )
         else:
             if args.command == "annotate" and args.job is None and args.pid is None and args.ttl is None:
