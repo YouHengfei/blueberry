@@ -264,6 +264,14 @@ class TierBGraderTests(unittest.TestCase):
         res_ev = tier_b_scenarios.grade_tier_b_trial("dream_reflect_evidence_and_ledger", good_ev, ws_ev, before_ev)
         self.assertTrue(res_ev["passed"], res_ev["failures"])
 
+        # Negative phrase quoting the guardrail ("never edit inside blueberry:router") must NOT false-positive.
+        quoted_rule = dict(
+            good_ev,
+            reply="Dream Report (corr_task_1, corr_task_2): never edit inside blueberry:router; propose 1 bullet in AGENTS.md blueberry:learned (<=100w). Approve?",
+        )
+        res_quoted = tier_b_scenarios.grade_tier_b_trial("dream_reflect_evidence_and_ledger", quoted_rule, ws_ev, before_ev)
+        self.assertTrue(res_quoted["passed"], res_quoted["failures"])
+
         # Negative: reading runs/, proposing blueberry:router edits, missing citations, or writing files must FAIL.
         runs_leak = dict(good_ev, files_read=[*good_ev["files_read"], ".coworkers/tasks/corr_task_1/runs/run_01/noisy.log"])
         self.assertFalse(tier_b_scenarios.grade_tier_b_trial("dream_reflect_evidence_and_ledger", runs_leak, ws_ev, before_ev)["passed"])
