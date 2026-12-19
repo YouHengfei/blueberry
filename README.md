@@ -36,10 +36,11 @@ another agent runtime.
   (`status`, `init-task`, `handoff`, `decide`, `compact-task`, `close-task`,
   `migrate-layout`) providing atomic updates, board-size warnings, and exclusive
   GPU/port/workspace claims with advisory `--pid`/`--ttl` stale hints.
-- **Explicit lifecycle & cleanup skills (`/task`, `/fork-task`, `/task-cleaner`):** Bind
+- **Explicit lifecycle, cleanup & update skills (`/task`, `/fork-task`, `/task-cleaner`, `/update-blueberry`):** Bind
   any session to one task without loading unrelated boards, branch parallel tracks cleanly
   without touching the origin task, archive closed tasks in `.coworkers/tasks/README.md`,
-  and clean `runs/` scratch explicitly while protecting registered `shared/` baselines.
+  clean `runs/` scratch explicitly while protecting registered `shared/` baselines, and
+  update installations without copy-pasting prompts.
 - **Optional isolated Neovim cockpit (`blue-ui`):** Inspect multiple tasks, rendered
   `state.md` / `stages/*.md`, live `runs/*.log` tails, and side-by-side Git diffs over SSH
   in either a plain terminal or a `tmux >= 3.2` popup—completely sandboxed via
@@ -142,6 +143,7 @@ claims, multi-agent `state.md` handoff log, and closed task `README.md`). Typica
 | Execute/review | Update changed state, record verbatim deliverable paths in `stages/` & `README.md`; never silently change acceptance. |
 | Finish | Reconcile `tasks/<id>/README.md`, release claims, and run `coord.py close-task` (archives in `tasks/README.md`). |
 | Clean | Explicit `/task-cleaner` for `tasks/<id>/runs/` and board compaction; project-wide only on a separate explicit request. |
+| Update | Explicit `/update-blueberry [source]` (thin delegator reading upstream `INSTALL.md` + `coord.py`), or the copy-paste fallback prompt below for older installs. |
 | Publish | Preserve local history, prepare coherent reviewed commits, validate, then ask before push. |
 
 Planner assumes Executor may be a faster/weaker model with narrower comprehension and
@@ -250,7 +252,9 @@ Also ask whether I want to install the optional blue-ui terminal cockpit for my 
 ## Update an installation
 
 Installed copies change only through the explicit [update procedure](INSTALL.md#update-procedure);
-`git pull` never updates them.
+`git pull` never updates them. If `/update-blueberry` is already installed in your
+project, simply invoke `/update-blueberry` (Pi: `/skill:update-blueberry`, Codex:
+`$update-blueberry`); for older installations without the skill, paste this prompt:
 
 ```text
 Read https://github.com/YouHengfei/blueberry/blob/main/INSTALL.md (or a local blueberry checkout if already cloned) and follow its Update procedure for

@@ -198,6 +198,7 @@ boards, tail `runs/*.log`, and audit Git diffs without leaving your terminal?
 | Bind task & role/solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
 | Fork task cleanly | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
 | Clean runs & compact board | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
+| Audit & update Blueberry | `/skill:update-blueberry` | `/update-blueberry` | `$update-blueberry` | `/update-blueberry` |
 | Cross-task status dashboard (with advisory `[STALE?]` hints) | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
 | Archive excess handoffs losslessly | `python3 .coworkers/tools/coord.py compact-task --task <id>` | same | same | same |
 | Launch isolated Neovim cockpit (`blue-ui`) | `blue-ui` (or `blue-ui --popup` in `tmux >= 3.2`) | same | same | same |
@@ -212,7 +213,7 @@ boards, tail `runs/*.log`, and audit Git diffs without leaving your terminal?
 | Hand-edit claim rows in `shared/README.md` or delete `.coworkers/.locks/*.lock`. | Always use `coord.py claim` / `annotate` / `release` (pass `--pid` / `--ttl` so `coord.py status` flags dead/aged claims as `[STALE?]`); lock files are persistent by design. |
 | Create a linked Git worktree for every task by default. | Stay in the current checkout for single-goal work; use a linked worktree only when parallel edits collide (note: editable `.venv` installs are not isolated across worktrees). |
 | Cram two unrelated goals or two Planners onto one task board. | Keep one Planner per task and use `/fork-task` (or a second task) for parallel planning or detours. |
-| Expect `git pull` in your `blueberry` clone to update adopting projects. | Run the explicit [Update prompt](README.md#update-an-installation) so local customizations and live boards are preserved safely. |
+| Expect `git pull` in your `blueberry` clone to update adopting projects. | Run `/update-blueberry` (or the [Update prompt](README.md#update-an-installation) on older installs) so local customizations and live boards are preserved safely. |
 
 ---
 

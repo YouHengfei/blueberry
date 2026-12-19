@@ -496,10 +496,12 @@ class AuditMixin:
             (".coworkers/tools/README.md", "toolkit/general/tools/README.md", None),
             (".agents/skills/task-cleaner/SKILL.md", "toolkit/general/skills/task-cleaner/SKILL.md", None),
             (".agents/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
+            (".agents/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
             (".agents/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
             (".pi/prompts/task.md", "toolkit/specific/agent-specific/pi/prompts/task.md", None),
             (".claude/skills/task-cleaner/SKILL.md", "toolkit/general/skills/task-cleaner/SKILL.md", None),
             (".claude/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
+            (".claude/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
             (".claude/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
         ]
 
@@ -567,6 +569,22 @@ class AuditMixin:
                         None,
                     ))
 
+        general_skills_src = src / "toolkit/general/skills"
+        general_skill_names = []
+        if general_skills_src.is_dir() and not general_skills_src.is_symlink():
+            for sdir in sorted(general_skills_src.iterdir()):
+                if sdir.is_dir() and not sdir.is_symlink():
+                    sfile = sdir / "SKILL.md"
+                    if sfile.is_file() and not sfile.is_symlink():
+                        general_skill_names.append(sdir.name)
+        dynamic_skill_pairs = []
+        seen_default_paths = {p[0] for p in default_pairs}
+        for prefix in (".agents/skills", ".claude/skills"):
+            for sname in general_skill_names:
+                lrel = f"{prefix}/{sname}/SKILL.md"
+                if lrel not in seen_default_paths:
+                    dynamic_skill_pairs.append((lrel, f"toolkit/general/skills/{sname}/SKILL.md", None))
+
         manifest_written = False
         if write_manifest:
             rel_parts = Path(manifest_rel).parts
@@ -576,7 +594,7 @@ class AuditMixin:
             prev_files = manifest.get("files", {}) if (manifest is not None and isinstance(manifest.get("files"), dict)) else {}
 
             discovered = {}
-            for local_rel, src_rel, marker in (*default_pairs, *coord_lib_pairs):
+            for local_rel, src_rel, marker in (*default_pairs, *dynamic_skill_pairs, *coord_lib_pairs):
                 cand = self.root / local_rel
                 if not cand.exists() or cand.is_symlink() or not cand.is_file():
                     continue
@@ -652,8 +670,16 @@ class AuditMixin:
                 for local_rel, src_rel, marker in coord_lib_pairs:
                     if local_rel not in manifest_files:
                         entries.append((local_rel, src_rel, None, marker))
+            entry_paths = {e[0] for e in entries}
+            for prefix in (".agents/skills", ".claude/skills"):
+                if any(p.startswith(f"{prefix}/") for p in entry_paths):
+                    for sname in general_skill_names:
+                        lrel = f"{prefix}/{sname}/SKILL.md"
+                        if lrel not in entry_paths:
+                            entries.append((lrel, f"toolkit/general/skills/{sname}/SKILL.md", None, None))
+                            entry_paths.add(lrel)
         else:
-            for local_rel, src_rel, marker in default_pairs:
+            for local_rel, src_rel, marker in (*default_pairs, *dynamic_skill_pairs):
                 cand = self.root / local_rel
                 if not cand.exists():
                     continue
@@ -665,6 +691,14 @@ class AuditMixin:
             if (self.root / ".coworkers/tools/coord.py").exists():
                 for local_rel, src_rel, marker in coord_lib_pairs:
                     entries.append((local_rel, src_rel, None, marker))
+            entry_paths = {e[0] for e in entries}
+            for prefix in (".agents/skills", ".claude/skills"):
+                if any(p.startswith(f"{prefix}/") for p in entry_paths):
+                    for sname in general_skill_names:
+                        lrel = f"{prefix}/{sname}/SKILL.md"
+                        if lrel not in entry_paths:
+                            entries.append((lrel, f"toolkit/general/skills/{sname}/SKILL.md", None, None))
+                            entry_paths.add(lrel)
 
         results = []
         local_paths_for_ignore = []

@@ -122,7 +122,7 @@ to create, merge or preserve:
   **ask the user explicitly** before modifying it (since `info/exclude` cannot hide edits
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
   harness's untracked zero-tracked-diff fallback.
-- Selected explicit skills (`task-cleaner`, `fork-task`) in
+- Selected explicit skills (`task-cleaner`, `fork-task`, `update-blueberry`) in
   `.agents/skills/<name>/` (or `.claude/skills/<name>/` for Claude Code) and, if wanted,
   the harness's optional `/task` helper.
 - Canonical coordination root on a local POSIX filesystem across participating worktrees
@@ -163,9 +163,9 @@ to create, merge or preserve:
     append missing rules inside a `# blueberry:exclude:start` ... `# blueberry:exclude:end`
     block for untracked local-only harness assets: `/AGENTS.md` (only when newly created
     for local-only use), `/.agents/skills/task-cleaner/`,
-    `/.agents/skills/fork-task/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
+    `/.agents/skills/fork-task/`, `/.agents/skills/update-blueberry/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
     `/.claude/skills/task-cleaner/`, `/.claude/skills/fork-task/`,
-    `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
+    `/.claude/skills/update-blueberry/`, `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
     `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/` and
     `/COWORKERS.md` here if the user chose the zero-tracked-diff fallback instead of
     `.gitignore`.
@@ -205,8 +205,9 @@ to create, merge or preserve:
   - **Starter actions:** inspect active work (`/task` or `python3 .coworkers/tools/coord.py status --format text`);
     start a `cowork` task (*"Start task `<id>` as Planner to …"*, then `/task <id> executor`
     in a second session); start a `solo` task (*"Start solo task `<id>` to …"* or
-    `/task <id> solo`); branch or clean (`/fork-task` for a parallel track with origin
-    untouched; `/task-cleaner` for explicit `runs/` cleanup and board compaction).
+    `/task <id> solo`); branch, clean, or update (`/fork-task` for a parallel track with
+    origin untouched; `/task-cleaner` for explicit `runs/` cleanup and board compaction;
+    `/update-blueberry` for safe future updates without copy-pasting the update prompt).
   - **Start fresh:** advise the user to open a **new session** for actual project work
     (clean context without setup noise, and guarantees the newly installed router/skills
     are loaded cleanly).
@@ -321,7 +322,7 @@ Installed copies change only through this explicit comparison, compatibility-aud
    commands (and advise starting a fresh session if the router or skills changed). Skip
    repeating the full first-time quick-start card; briefly note only newly added commands,
    skills or tools (for example `coord_lib/`, `coord.py check`, `/task-cleaner`, `/fork-task`,
-   `solo` mode, `migrate-layout`, and optional `blue-ui`).
+   `/update-blueberry`, `solo` mode, `migrate-layout`, and optional `blue-ui`).
 
 ## Uninstall procedure
 
@@ -331,8 +332,8 @@ to the project:
 1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block,
    `# blueberry:ignore:start` ... `# blueberry:ignore:end` rules in `.gitignore`, and
    `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules in `info/exclude` from
-   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,task}`,
-   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,task}`, `.pi/prompts/task.md`,
+   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,task}`,
+   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow

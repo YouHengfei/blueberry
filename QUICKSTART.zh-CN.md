@@ -154,6 +154,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 | 绑定任务与角色 / Solo | `/task [id] [role\|solo]` | `/task [id] [role\|solo]` | `$task` | `/task [id] [role\|solo]` |
 | 干净分叉新任务 | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
 | 显式清理运行产物与压缩日志 | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
+| 安全审计并更新 Blueberry | `/skill:update-blueberry` | `/update-blueberry` | `$update-blueberry` | `/update-blueberry` |
 | 查看全局任务与资源锁面板（含 `[STALE?]` 过期提示） | `python3 .coworkers/tools/coord.py status --format text` | 同左 | 同左 | 同左 |
 | 无损归档较早的交接记录 | `python3 .coworkers/tools/coord.py compact-task --task <id>` | 同左 | 同左 | 同左 |
 | 启动隔离式 Neovim 终端驾驶舱（`blue-ui`） | `blue-ui`（`tmux >= 3.2` 中可用 `blue-ui --popup`） | 同左 | 同左 | 同左 |
@@ -168,7 +169,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 | 手动编辑 `shared/README.md` 里的 Claims 表格，或删除 `.coworkers/.locks/*.lock`。 | 始终用 `coord.py claim` / `annotate` / `release`（建议附带 `--pid` / `--ttl`，方便 `coord.py status` 标出 `[STALE?]`）；锁文件按设计应长期保留。 |
 | 每开一个任务就默认新建 Git worktree。 | 单目标工作默认留在当前 checkout；仅当并行编辑冲突或明确需要时再建 worktree（注意 editable `.venv` 不会在 worktree 间隔离）。 |
 | 把两个不相关目标或两个 Planner 塞进同一张任务板。 | 保持单任务单 Planner，并行规划或分叉实验请用 `/fork-task` 或新建任务。 |
-| 以为在 `blueberry` 仓库里 `git pull` 就会自动更新目标项目。 | 目标项目是独立本地拷贝，请使用显式的 [更新提示词](README.zh-CN.md#更新已有安装) 做对比合并，保护本地改动与实时任务板。 |
+| 以为在 `blueberry` 仓库里 `git pull` 就会自动更新目标项目。 | 目标项目是独立本地拷贝，请运行 `/update-blueberry`（老安装可使用 [更新提示词](README.zh-CN.md#更新已有安装)）做对比合并，保护本地改动与实时任务板。 |
 
 ---
 

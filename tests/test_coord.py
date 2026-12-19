@@ -1597,6 +1597,76 @@ class CoordinationTests(unittest.TestCase):
         )
         self.assertEqual(bad_dec.returncode, 2)
 
+    def test_install_diff_discovers_new_general_skills_and_tracks_update_blueberry(self):
+        src = self.root / "upstream_bb"
+        (src / "toolkit/general/skills/fork-task").mkdir(parents=True)
+        (src / "toolkit/general/skills/update-blueberry").mkdir(parents=True)
+        (src / "toolkit/general/skills/future-skill").mkdir(parents=True)
+        (src / "toolkit/general/skills/fork-task/SKILL.md").write_text("fork v1\n", encoding="utf-8")
+        (src / "toolkit/general/skills/update-blueberry/SKILL.md").write_text("update v1\n", encoding="utf-8")
+        (src / "toolkit/general/skills/future-skill/SKILL.md").write_text("future v1\n", encoding="utf-8")
+
+        # Older install has only .agents/skills/fork-task/ (no .claude/skills/ installed).
+        (self.root / ".agents/skills/fork-task").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/skills/fork-task/SKILL.md").write_text("fork v1\n", encoding="utf-8")
+
+        # No-manifest mode surfaces new upstream skills under installed .agents/skills/ only.
+        diff_no_man = self.cli("install-diff", "--source", str(src))
+        self.assertEqual(diff_no_man.returncode, 0, diff_no_man.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(diff_no_man.stdout)["files"]}
+        self.assertEqual(by_path[".agents/skills/fork-task/SKILL.md"], "unchanged")
+        self.assertEqual(by_path[".agents/skills/update-blueberry/SKILL.md"], "missing_local")
+        self.assertEqual(by_path[".agents/skills/future-skill/SKILL.md"], "missing_local")
+        # Negative case: uninstalled .claude/skills/ root must NOT produce spurious missing_local entries.
+        self.assertNotIn(".claude/skills/update-blueberry/SKILL.md", by_path)
+
+        # Manifest mode with an older manifest listing only fork-task also discovers newly added upstream skills.
+        old_manifest = {
+            "schema_version": 1,
+            "files": {
+                ".agents/skills/fork-task/SKILL.md": {
+                    "source": "toolkit/general/skills/fork-task/SKILL.md",
+                    "sha256": hashlib.sha256(b"fork v1\n").hexdigest(),
+                },
+            },
+        }
+        (self.root / ".coworkers").mkdir(parents=True, exist_ok=True)
+        (self.root / ".coworkers/install-manifest.json").write_text(json.dumps(old_manifest), encoding="utf-8")
+        diff_man = self.cli("install-diff", "--source", str(src))
+        self.assertEqual(diff_man.returncode, 0, diff_man.stderr)
+        by_path_man = {item["path"]: item["status"] for item in json.loads(diff_man.stdout)["files"]}
+        self.assertEqual(by_path_man[".agents/skills/update-blueberry/SKILL.md"], "missing_local")
+        self.assertEqual(by_path_man[".agents/skills/future-skill/SKILL.md"], "missing_local")
+
+        # Install update-blueberry (both .agents and .claude), write manifest, and verify 3-way transitions.
+        for prefix in (".agents/skills", ".claude/skills"):
+            dest = self.root / prefix / "update-blueberry/SKILL.md"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text("update v1\n", encoding="utf-8")
+        wm = self.cli("install-diff", "--source", str(src), "--write-manifest")
+        self.assertEqual(wm.returncode, 0, wm.stderr)
+        by_path_wm = {item["path"]: item["status"] for item in json.loads(wm.stdout)["files"]}
+        self.assertEqual(by_path_wm[".agents/skills/update-blueberry/SKILL.md"], "unchanged")
+        self.assertEqual(by_path_wm[".claude/skills/update-blueberry/SKILL.md"], "unchanged")
+
+        # Local edit on .agents copy + upstream v2 -> both_modified on .agents, upstream_only on .claude.
+        (self.root / ".agents/skills/update-blueberry/SKILL.md").write_text("update v1 + local\n", encoding="utf-8")
+        (src / "toolkit/general/skills/update-blueberry/SKILL.md").write_text("update v2\n", encoding="utf-8")
+        diff_3way = self.cli("install-diff", "--source", str(src))
+        self.assertEqual(diff_3way.returncode, 0, diff_3way.stderr)
+        by_path_3 = {item["path"]: item["status"] for item in json.loads(diff_3way.stdout)["files"]}
+        self.assertEqual(by_path_3[".agents/skills/update-blueberry/SKILL.md"], "both_modified")
+        self.assertEqual(by_path_3[".claude/skills/update-blueberry/SKILL.md"], "upstream_only")
+
+        # Verify against the real Blueberry ROOT source checkout as well.
+        real_skill = (ROOT / "toolkit/general/skills/update-blueberry/SKILL.md").read_bytes()
+        (self.root / ".agents/skills/update-blueberry/SKILL.md").write_bytes(real_skill)
+        (self.root / ".coworkers/install-manifest.json").unlink()
+        diff_real = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_real.returncode, 0, diff_real.stderr)
+        by_path_real = {item["path"]: item["status"] for item in json.loads(diff_real.stdout)["files"]}
+        self.assertEqual(by_path_real[".agents/skills/update-blueberry/SKILL.md"], "unchanged")
+
 
 if __name__ == "__main__":
     unittest.main()

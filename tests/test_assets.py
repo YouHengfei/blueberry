@@ -42,6 +42,7 @@ class AssetTests(unittest.TestCase):
             "tools/README.md": 400,
             "skills/task-cleaner/SKILL.md": 430,
             "skills/fork-task/SKILL.md": 320,
+            "skills/update-blueberry/SKILL.md": 380,
             "templates/COWORKERS.template.md": 230,
             "templates/TASK.template.md": 240,
             "templates/SHARED.template.md": 170,
@@ -145,6 +146,14 @@ class AssetTests(unittest.TestCase):
         for required in ("Usage: /fork-task", "coord.py fork-task",
                          "origin stays untouched", "Never modify `<source_task>/state.md`"):
             self.assertIn(required, fork_skill)
+        update_skill = (GENERAL / "skills/update-blueberry/SKILL.md").read_text()
+        for required in ("Usage: /update-blueberry", "thin delegator", "upstream",
+                         "INSTALL.md", "missing or ambiguous, stop and ask",
+                         "before running `git pull`", "No mixed-version state",
+                         "paused-writer window", "abort and leave existing assets untouched",
+                         "--write-manifest", "check --links --format text",
+                         "status --all --format json", "git worktree list"):
+            self.assertIn(required, update_skill)
 
     def test_pi_prompt_has_arguments_without_executable_extension(self):
         prompt = (ROOT / "toolkit/specific/agent-specific/pi/prompts/task.md").read_text()
@@ -186,6 +195,7 @@ class AssetTests(unittest.TestCase):
         for yaml_path in (
             GENERAL / "skills/task-cleaner/agents/openai.yaml",
             GENERAL / "skills/fork-task/agents/openai.yaml",
+            GENERAL / "skills/update-blueberry/agents/openai.yaml",
             ROOT / "toolkit/specific/agent-specific/antigravity/skills/task/agents/openai.yaml",
         ):
             self.assertIn("allow_implicit_invocation: false", yaml_path.read_text())
@@ -201,6 +211,8 @@ class AssetTests(unittest.TestCase):
         for required in ("pi/README.md", "antigravity/README.md",
                          "codex/README.md", "claude-code/README.md", "AGENTS.md",
                          ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
+                         "update-blueberry", "/.agents/skills/update-blueberry/",
+                         "/.claude/skills/update-blueberry/",
                          "Post-install quick-start", "Start fresh", "Response language", "solo",
                          "# blueberry:ignore:start", "/.coworkers/",
                          "<!-- blueberry:router:start -->",
@@ -293,7 +305,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
             "Mode: solo", "Recommended model pairing", "fresh session",
-            "/task ", "/fork-task", "/task-cleaner",
+            "/task ", "/fork-task", "/task-cleaner", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_en)
@@ -302,7 +314,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
             "Mode: solo", "推荐模型分档搭配", "新开一个会话",
-            "/task ", "/fork-task", "/task-cleaner",
+            "/task ", "/fork-task", "/task-cleaner", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_zh)
@@ -485,11 +497,13 @@ class GitWorkspaceTests(unittest.TestCase):
         self.git(self.repo, "commit", "-qm", "fixture team rule")
         patterns = ("/COWORKERS.md", "/.coworkers/",
                     "/.agents/skills/task-cleaner/", "/.agents/skills/fork-task/",
+                    "/.agents/skills/update-blueberry/",
                     "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)
         exclude.write_text(exclude.read_text() + "\n" + "\n".join(patterns) + "\n")
         for relative in (".agents/skills/task-cleaner/SKILL.md",
                          ".agents/skills/fork-task/SKILL.md",
+                         ".agents/skills/update-blueberry/SKILL.md",
                          ".agents/skills/task/SKILL.md", ".pi/prompts/task.md"):
             path = self.repo / relative
             path.parent.mkdir(parents=True, exist_ok=True)
