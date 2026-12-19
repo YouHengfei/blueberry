@@ -9,6 +9,7 @@ import stat
 from .claims import _claim_stale_hints, parse_claims
 from .errors import (
     ACTIVE_STATES,
+    DECISION_KINDS,
     ENTRY_PREFIX_RE,
     HANDOFF_WARN_LIMIT,
     MODES,
@@ -437,13 +438,21 @@ class TasksMixin:
                      stage=None, blocker=None, print_prompt=False, expected=None,
                      op_id=None, planner=None, owner=None, add_executor=None,
                      remove_executor=None, reviewer=None, maintenance=False, reopen=False,
-                     decisions=None):
+                     decisions=None, decision_kind=None):
         """Atomically append a timestamped handoff or decision and optionally update state fields."""
         check_task(task)
         cell(actor)
         entry_text(message, label="--msg")
         if kind not in ("handoff", "decision"):
             raise CoordinationError("kind must be handoff or decision")
+        if decision_kind is not None:
+            if kind != "decision":
+                raise CoordinationError("--kind is only supported with decide")
+            if decision_kind not in DECISION_KINDS:
+                raise CoordinationError(f"--kind must be one of: {', '.join(DECISION_KINDS)}")
+            if decision_kind == "correction" and not message.lstrip().lower().startswith("[correction]"):
+                message = f"[correction] {message}"
+                entry_text(message, label="--msg")
         extra_decisions = []
         if decisions:
             if kind != "handoff":

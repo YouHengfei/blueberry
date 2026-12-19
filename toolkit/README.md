@@ -18,7 +18,7 @@ owning projects. Default deployment is explicit local copies, not an installer.
 | [general/tools/](general/tools/) | `.coworkers/tools/` | Cooperative state/claim/migration helper and usage |
 | [general/templates/runs-policy.md](general/templates/runs-policy.md) | Adopt in project policy only if useful | Task `runs/` and `shared/` artifact lifecycle |
 | [general/templates/SKILL.template.md](general/templates/SKILL.template.md) | Authoring only | Explicit skill skeleton |
-| [general/skills/](general/skills/) | `.agents/skills/<name>/` (shared across harnesses) | Selected explicit procedures (`task-cleaner`, `fork-task`, `update-blueberry`, `learn-from-target`) |
+| [general/skills/](general/skills/) | `.agents/skills/<name>/` (shared across harnesses) | Selected explicit procedures (`task-cleaner`, `fork-task`, `update-blueberry`, `learn-from-target`, `dream-reflect`) |
 | [specific/agent-specific/](specific/agent-specific/) | Read relevant adapter, do not inject | Verified loading notes and optional `/task` helpers |
 
 Existing boards and instructions are preserved first. Do not migrate active writers

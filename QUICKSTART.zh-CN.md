@@ -155,6 +155,7 @@ Planner 与你对齐方案、按需实现核心改动、补充并验证验收测
 | 干净分叉新任务 | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
 | 显式清理运行产物与压缩日志 | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | 学习外部技能/仓库并适配当前项目 | `/skill:learn-from-target` | `/learn-from-target` | `$learn-from-target` | `/learn-from-target` |
+| 循证反思任务纠偏与 PR 评审 | `/skill:dream-reflect` | `/dream-reflect` | `$dream-reflect` | `/dream-reflect` |
 | 安全审计并更新 Blueberry | `/skill:update-blueberry` | `/update-blueberry` | `$update-blueberry` | `/update-blueberry` |
 | 查看全局任务与资源锁面板（含 `[STALE?]` 过期提示） | `python3 .coworkers/tools/coord.py status --format text` | 同左 | 同左 | 同左 |
 | 无损归档较早的交接记录 | `python3 .coworkers/tools/coord.py compact-task --task <id>` | 同左 | 同左 | 同左 |

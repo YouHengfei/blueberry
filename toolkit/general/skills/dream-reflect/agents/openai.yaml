@@ -1,0 +1,5 @@
+interface:
+  display_name: "Dream Reflect"
+  short_description: "Reflect on task history, corrections, and PR reviews to propose evidence-based rule updates."
+policy:
+  allow_implicit_invocation: false

@@ -28,6 +28,7 @@ from .markdown import (
     _extract_section_bullets,
     _parse_task_fields,
     _section_has_table_task,
+    _strip_learned_block,
     _strip_markdown_code,
 )
 from .tasks import _resolve_stage_file
@@ -498,12 +499,14 @@ class AuditMixin:
             (".agents/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
             (".agents/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
             (".agents/skills/learn-from-target/SKILL.md", "toolkit/general/skills/learn-from-target/SKILL.md", None),
+            (".agents/skills/dream-reflect/SKILL.md", "toolkit/general/skills/dream-reflect/SKILL.md", None),
             (".agents/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
             (".pi/prompts/task.md", "toolkit/specific/agent-specific/pi/prompts/task.md", None),
             (".claude/skills/task-cleaner/SKILL.md", "toolkit/general/skills/task-cleaner/SKILL.md", None),
             (".claude/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
             (".claude/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
             (".claude/skills/learn-from-target/SKILL.md", "toolkit/general/skills/learn-from-target/SKILL.md", None),
+            (".claude/skills/dream-reflect/SKILL.md", "toolkit/general/skills/dream-reflect/SKILL.md", None),
             (".claude/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
         ]
 
@@ -548,14 +551,15 @@ class AuditMixin:
                 if extracted is not None:
                     local_sha = _hash_bytes(extracted.encode("utf-8"))
                 elif local_rel == ".claude/rules/blueberry.md":
-                    local_sha = _hash_bytes((decoded.strip() + "\n").encode("utf-8"))
+                    local_sha = _hash_bytes((_strip_learned_block(decoded).strip() + "\n").encode("utf-8"))
                 else:
                     local_sha = _hash_bytes(raw_local)
             elif marker == "yaml_frontmatter":
                 decoded = raw_local.decode("utf-8")
                 stripped = _strip_yaml_frontmatter(decoded)
                 extracted = _extract_router_block(stripped)
-                local_sha = _hash_bytes((extracted if extracted is not None else stripped).encode("utf-8"))
+                cleaned = extracted if extracted is not None else (_strip_learned_block(stripped).strip() + "\n")
+                local_sha = _hash_bytes(cleaned.encode("utf-8"))
             else:
                 local_sha = _hash_bytes(raw_local)
             return local_sha, up_sha

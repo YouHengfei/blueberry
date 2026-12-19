@@ -1706,6 +1706,118 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
         self.assertIn("Check: OK", chk.stdout)
 
+    def test_decide_kind_correction_prefix_idempotency_and_negative_cases(self):
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text(encoding="utf-8")
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        self.store.init_task("dream_case", "Test correction decisions", "planner/p1")
+
+        # --kind correction prefixes [correction] cleanly.
+        r1 = self.cli(
+            "decide", "--task", "dream_case", "--by", "planner/p1",
+            "--kind", "correction", "--op-id", "corr-1",
+            "--msg", "Proposed mutating SKILL.md -> user corrected to .coworkers/project-profile.md",
+        )
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        d1 = json.loads(r1.stdout)
+        self.assertIn("— [correction] Proposed mutating SKILL.md", d1["entry"])
+
+        # Replaying with same --op-id and --kind correction is idempotent.
+        r1_dup = self.cli(
+            "decide", "--task", "dream_case", "--by", "planner/p1",
+            "--kind", "correction", "--op-id", "corr-1",
+            "--msg", "Proposed mutating SKILL.md -> user corrected to .coworkers/project-profile.md",
+        )
+        self.assertEqual(r1_dup.returncode, 0, r1_dup.stderr)
+        self.assertTrue(json.loads(r1_dup.stdout).get("idempotent_replay"))
+
+        # Already-prefixed message must NOT double-prefix.
+        r2 = self.cli(
+            "decide", "--task", "dream_case", "--by", "planner/p1",
+            "--kind", "correction", "--msg", "[correction] Keep router <= 110 words",
+        )
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        d2 = json.loads(r2.stdout)
+        self.assertEqual(d2["entry"].count("[correction]"), 1)
+
+        # Default decide does NOT add [correction].
+        r3 = self.cli(
+            "decide", "--task", "dream_case", "--by", "planner/p1",
+            "--msg", "Standard architecture decision",
+        )
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        self.assertNotIn("[correction]", json.loads(r3.stdout)["entry"])
+
+        # Negative cases: invalid --kind and --kind on handoff rejected.
+        bad_kind = self.cli("decide", "--task", "dream_case", "--by", "planner/p1", "--kind", "bogus", "--msg", "x")
+        self.assertEqual(bad_kind.returncode, 2)
+        bad_handoff = self.cli("handoff", "--task", "dream_case", "--by", "planner/p1", "--kind", "correction", "--msg", "x")
+        self.assertEqual(bad_handoff.returncode, 2)
+        with self.assertRaises(coord.CoordinationError):
+            self.store.record_entry("dream_case", "handoff", "planner/p1", "x", decision_kind="correction")
+
+    def test_install_diff_isolates_learned_block_and_preserves_dream_log(self):
+        router_body = (ROOT / "toolkit/general/system-prompts/project.md").read_text(encoding="utf-8").strip() + "\n"
+        learned_block = (
+            "\n<!-- blueberry:learned:start -->\n"
+            "- L-01: Verify negative test cases before marking a coding stage ready.\n"
+            "<!-- blueberry:learned:end -->\n"
+        )
+        (self.root / "AGENTS.md").write_text(
+            "# Project Rules\n\n<!-- blueberry:router:start -->\n"
+            + router_body
+            + "<!-- blueberry:router:end -->\n"
+            + learned_block,
+            encoding="utf-8",
+        )
+        (self.root / ".agents/rules").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/rules/blueberry.md").write_text(
+            "---\ntrigger: always_on\ndescription: router\n---\n\n" + router_body + learned_block,
+            encoding="utf-8",
+        )
+        (self.root / ".claude/rules").mkdir(parents=True, exist_ok=True)
+        (self.root / ".claude/rules/blueberry.md").write_text(router_body + learned_block, encoding="utf-8")
+
+        (self.root / ".agents/skills/dream-reflect").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/skills/dream-reflect/SKILL.md").write_bytes(
+            (ROOT / "toolkit/general/skills/dream-reflect/SKILL.md").read_bytes()
+        )
+        dream_log = self.root / ".coworkers/dream-log.md"
+        dream_log_text = "# Dream log\n\n| L-01 | 2026-12-19 | applied (tier1) | Verify negative cases | task_a@2026-12-10 | active |\n"
+        dream_log.write_text(dream_log_text, encoding="utf-8")
+
+        # All 3 router files stay 'unchanged' despite sibling blueberry:learned block; dream-log.md is never managed drift.
+        wm = self.cli("install-diff", "--source", str(ROOT), "--write-manifest")
+        self.assertEqual(wm.returncode, 0, wm.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(wm.stdout)["files"]}
+        self.assertEqual(by_path["AGENTS.md"], "unchanged")
+        self.assertEqual(by_path[".agents/rules/blueberry.md"], "unchanged")
+        self.assertEqual(by_path[".claude/rules/blueberry.md"], "unchanged")
+        self.assertEqual(by_path[".agents/skills/dream-reflect/SKILL.md"], "unchanged")
+        self.assertNotIn(".coworkers/dream-log.md", by_path)
+        self.assertEqual(dream_log.read_text(encoding="utf-8"), dream_log_text)
+        manifest = json.loads((self.root / ".coworkers/install-manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn(".coworkers/dream-log.md", manifest["files"])
+
+        # Negative case: real edits inside router content ARE still detected as local_only across all 3 forms.
+        (self.root / "AGENTS.md").write_text(
+            "# Project Rules\n\n<!-- blueberry:router:start -->\n"
+            + router_body + "Extra router tamper.\n"
+            + "<!-- blueberry:router:end -->\n"
+            + learned_block,
+            encoding="utf-8",
+        )
+        (self.root / ".agents/rules/blueberry.md").write_text(
+            "---\ntrigger: always_on\ndescription: router\n---\n\n" + router_body + "Tamper.\n" + learned_block,
+            encoding="utf-8",
+        )
+        (self.root / ".claude/rules/blueberry.md").write_text(router_body + "Tamper.\n" + learned_block, encoding="utf-8")
+        diff_tamper = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_tamper.returncode, 0, diff_tamper.stderr)
+        by_tamper = {item["path"]: item["status"] for item in json.loads(diff_tamper.stdout)["files"]}
+        self.assertEqual(by_tamper["AGENTS.md"], "local_only")
+        self.assertEqual(by_tamper[".agents/rules/blueberry.md"], "local_only")
+        self.assertEqual(by_tamper[".claude/rules/blueberry.md"], "local_only")
+
 
 if __name__ == "__main__":
     unittest.main()

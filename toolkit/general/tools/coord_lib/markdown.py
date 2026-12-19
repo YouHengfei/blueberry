@@ -2,7 +2,7 @@
 
 import re
 
-from .errors import ROUTER_END, ROUTER_START, CoordinationError
+from .errors import LEARNED_END, LEARNED_START, ROUTER_END, ROUTER_START, CoordinationError
 
 
 def _section_bounds(lines, heading):
@@ -139,6 +139,15 @@ def _extract_router_block(text):
         if e >= s:
             return text[s:e].strip() + "\n"
     return None
+
+
+def _strip_learned_block(text):
+    if LEARNED_START in text and LEARNED_END in text:
+        s = text.index(LEARNED_START)
+        e = text.index(LEARNED_END)
+        if e >= s:
+            return text[:s] + text[e + len(LEARNED_END) :]
+    return text
 
 
 def _strip_markdown_code(text):

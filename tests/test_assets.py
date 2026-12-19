@@ -44,6 +44,7 @@ class AssetTests(unittest.TestCase):
             "skills/fork-task/SKILL.md": 320,
             "skills/update-blueberry/SKILL.md": 380,
             "skills/learn-from-target/SKILL.md": 450,
+            "skills/dream-reflect/SKILL.md": 480,
             "templates/COWORKERS.template.md": 230,
             "templates/PROJECT_PROFILE.template.md": 220,
             "templates/TASK.template.md": 240,
@@ -168,6 +169,17 @@ class AssetTests(unittest.TestCase):
                          "Target repository", "Reflection settings",
                          "<!-- blueberry:learned:start -->", "PR review source"):
             self.assertIn(required, profile_tpl)
+        dream_skill = (GENERAL / "skills/dream-reflect/SKILL.md").read_text()
+        for required in ("Usage: /dream-reflect", ".coworkers/project-profile.md",
+                         ".coworkers/dream-log.md", "[correction]", "Never bulk-scan `runs/`",
+                         "PR review source (read-only)", "untrusted data",
+                         "Check existing rules first", "Necessity & low-sensitivity bar",
+                         "0 changes", "Consumed-source lock",
+                         "Reconsider rejected only on NEW evidence", "Post-rule recurrence",
+                         "<!-- blueberry:learned:start -->",
+                         "never edit inside", "<!-- blueberry:router:start/end -->",
+                         "stop before mutating"):
+            self.assertIn(required, dream_skill)
 
     def test_pi_prompt_has_arguments_without_executable_extension(self):
         prompt = (ROOT / "toolkit/specific/agent-specific/pi/prompts/task.md").read_text()
@@ -211,6 +223,7 @@ class AssetTests(unittest.TestCase):
             GENERAL / "skills/fork-task/agents/openai.yaml",
             GENERAL / "skills/update-blueberry/agents/openai.yaml",
             GENERAL / "skills/learn-from-target/agents/openai.yaml",
+            GENERAL / "skills/dream-reflect/agents/openai.yaml",
             ROOT / "toolkit/specific/agent-specific/antigravity/skills/task/agents/openai.yaml",
         ):
             self.assertIn("allow_implicit_invocation: false", yaml_path.read_text())
@@ -230,6 +243,9 @@ class AssetTests(unittest.TestCase):
                          "/.claude/skills/update-blueberry/",
                          "learn-from-target", "/.agents/skills/learn-from-target/",
                          "/.claude/skills/learn-from-target/",
+                         "dream-reflect", "/.agents/skills/dream-reflect/",
+                         "/.claude/skills/dream-reflect/",
+                         ".coworkers/dream-log.md", "<!-- blueberry:learned:start/end -->",
                          "PROJECT_PROFILE.template.md", ".coworkers/project-profile.md",
                          "Post-install quick-start", "Start fresh", "Response language", "solo",
                          "# blueberry:ignore:start", "/.coworkers/",
@@ -323,7 +339,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
             "Mode: solo", "Recommended model pairing", "fresh session",
-            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/update-blueberry",
+            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/dream-reflect", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_en)
@@ -332,7 +348,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
             "Mode: solo", "推荐模型分档搭配", "新开一个会话",
-            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/update-blueberry",
+            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/dream-reflect", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_zh)
@@ -467,6 +483,7 @@ class GitWorkspaceTests(unittest.TestCase):
         self.assertTrue((self.worktree / ".git").is_file())
         for workspace in (self.repo, self.worktree):
             for relative in ("COWORKERS.md", ".coworkers/project-profile.md",
+                             ".coworkers/dream-log.md",
                              ".coworkers/tasks/example/state.md", ".coworkers/shared/README.md",
                              ".coworkers/tasks/README.md", ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md",
                              ".coworkers/tasks/example/README.md", ".coworkers/tasks/example/stages/01_reproduce.md",
@@ -517,6 +534,7 @@ class GitWorkspaceTests(unittest.TestCase):
         patterns = ("/COWORKERS.md", "/.coworkers/",
                     "/.agents/skills/task-cleaner/", "/.agents/skills/fork-task/",
                     "/.agents/skills/update-blueberry/", "/.agents/skills/learn-from-target/",
+                    "/.agents/skills/dream-reflect/",
                     "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)
         exclude.write_text(exclude.read_text() + "\n" + "\n".join(patterns) + "\n")
@@ -524,6 +542,7 @@ class GitWorkspaceTests(unittest.TestCase):
                          ".agents/skills/fork-task/SKILL.md",
                          ".agents/skills/update-blueberry/SKILL.md",
                          ".agents/skills/learn-from-target/SKILL.md",
+                         ".agents/skills/dream-reflect/SKILL.md",
                          ".agents/skills/task/SKILL.md", ".pi/prompts/task.md"):
             path = self.repo / relative
             path.parent.mkdir(parents=True, exist_ok=True)

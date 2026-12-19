@@ -29,7 +29,7 @@ python3 .coworkers/tools/coord.py fork-task --from <src> --task <new> [--goal '<
 
 # Atomic handoff/decision (optional --expected <sha256>, --op-id, --msg-file, --decision, role flags, --maintenance/--reopen)
 python3 .coworkers/tools/coord.py handoff --task <id> --by <role/session> [--expected <sha256>] --state running|review --next '<owner — action>' [--decision '<decision; rationale>'] --msg '<outcome>' --print-prompt
-python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> [--expected <sha256>] --msg '<decision; rationale; evidence>'
+python3 .coworkers/tools/coord.py decide  --task <id> --by <role/session> [--expected <sha256>] [--kind decision|correction] --msg '<decision; rationale; evidence>'
 
 # Compact history, close task (required for done/cancelled), audit & 3-way install diff
 python3 .coworkers/tools/coord.py compact-task --task <id> [--keep-handoffs 15]

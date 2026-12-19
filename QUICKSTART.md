@@ -199,6 +199,7 @@ boards, tail `runs/*.log`, and audit Git diffs without leaving your terminal?
 | Fork task cleanly | `/skill:fork-task` | `/fork-task` | `$fork-task` | `/fork-task` |
 | Clean runs & compact board | `/skill:task-cleaner` | `/task-cleaner` | `$task-cleaner` | `/task-cleaner` |
 | Synthesize external skill/repo into repo | `/skill:learn-from-target` | `/learn-from-target` | `$learn-from-target` | `/learn-from-target` |
+| Evidence-based reflection on tasks & PRs | `/skill:dream-reflect` | `/dream-reflect` | `$dream-reflect` | `/dream-reflect` |
 | Audit & update Blueberry | `/skill:update-blueberry` | `/update-blueberry` | `$update-blueberry` | `/update-blueberry` |
 | Cross-task status dashboard (with advisory `[STALE?]` hints) | `python3 .coworkers/tools/coord.py status --format text` | same | same | same |
 | Archive excess handoffs losslessly | `python3 .coworkers/tools/coord.py compact-task --task <id>` | same | same | same |

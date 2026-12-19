@@ -123,8 +123,8 @@ to create, merge or preserve:
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
   harness's untracked zero-tracked-diff fallback.
 - Selected explicit skills (`task-cleaner`, `fork-task`, `update-blueberry`,
-  `learn-from-target`) in `.agents/skills/<name>/` (or `.claude/skills/<name>/` for
-  Claude Code) and, if wanted, the harness's optional `/task` helper.
+  `learn-from-target`, `dream-reflect`) in `.agents/skills/<name>/` (or `.claude/skills/<name>/`
+  for Claude Code) and, if wanted, the harness's optional `/task` helper.
 - Canonical coordination root on a local POSIX filesystem across participating worktrees
   (see [coordination helper limits](toolkit/general/tools/README.md)); never promise
   network/distributed filesystem locking guarantees.
@@ -168,10 +168,10 @@ to create, merge or preserve:
     block for untracked local-only harness assets: `/AGENTS.md` (only when newly created
     for local-only use), `/.agents/skills/task-cleaner/`,
     `/.agents/skills/fork-task/`, `/.agents/skills/update-blueberry/`,
-    `/.agents/skills/learn-from-target/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
+    `/.agents/skills/learn-from-target/`, `/.agents/skills/dream-reflect/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
     `/.claude/skills/task-cleaner/`, `/.claude/skills/fork-task/`,
     `/.claude/skills/update-blueberry/`, `/.claude/skills/learn-from-target/`,
-    `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
+    `/.claude/skills/dream-reflect/`, `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
     `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/` and
     `/COWORKERS.md` here if the user chose the zero-tracked-diff fallback instead of
     `.gitignore`.
@@ -211,10 +211,11 @@ to create, merge or preserve:
   - **Starter actions:** inspect active work (`/task` or `python3 .coworkers/tools/coord.py status --format text`);
     start a `cowork` task (*"Start task `<id>` as Planner to …"*, then `/task <id> executor`
     in a second session); start a `solo` task (*"Start solo task `<id>` to …"* or
-    `/task <id> solo`); branch, clean, synthesize, or update (`/fork-task` for a parallel
-    track with origin untouched; `/task-cleaner` for explicit `runs/` cleanup and board
-    compaction; `/learn-from-target` to synthesize external skills/repos against your
-    `.coworkers/project-profile.md`; `/update-blueberry` for safe future updates without
+    `/task <id> solo`); branch, clean, synthesize, reflect, or update (`/fork-task` for a
+    parallel track with origin untouched; `/task-cleaner` for explicit `runs/` cleanup and
+    board compaction; `/learn-from-target` to synthesize external skills/repos against your
+    `.coworkers/project-profile.md`; `/dream-reflect` for evidence-based reflection on task
+    corrections & PR reviews; `/update-blueberry` for safe future updates without
     copy-pasting the update prompt).
   - **Start fresh:** advise the user to open a **new session** for actual project work
     (clean context without setup noise, and guarantees the newly installed router/skills
@@ -291,6 +292,7 @@ Installed copies change only through this explicit comparison, compatibility-aud
    - Copy updated generic/harness files (including full `.coworkers/tools/coord_lib/`),
      preserve `COWORKERS.md` index entries, `.coworkers/project-profile.md` (if absent on
      an older install, offer to initialize it once from `PROJECT_PROFILE.template.md`),
+     `.coworkers/dream-log.md`, any `<!-- blueberry:learned:start/end -->` block,
      boards/claims, task records and unrelated harness
      files; update `Setup provenance` with the new source revision and asset list; refresh
      `.gitignore` / `info/exclude` entries; and run
@@ -332,8 +334,8 @@ Installed copies change only through this explicit comparison, compatibility-aud
    commands (and advise starting a fresh session if the router or skills changed). Skip
    repeating the full first-time quick-start card; briefly note only newly added commands,
    skills or tools (for example `coord_lib/`, `coord.py check`, `/task-cleaner`, `/fork-task`,
-   `/update-blueberry`, `/learn-from-target`, `.coworkers/project-profile.md`, `solo` mode,
-   `migrate-layout`, and optional `blue-ui`).
+   `/update-blueberry`, `/learn-from-target`, `/dream-reflect`, `.coworkers/project-profile.md`,
+   `solo` mode, `migrate-layout`, and optional `blue-ui`).
 
 ## Uninstall procedure
 
@@ -343,8 +345,8 @@ to the project:
 1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block,
    `# blueberry:ignore:start` ... `# blueberry:ignore:end` rules in `.gitignore`, and
    `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules in `info/exclude` from
-   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,task}`,
-   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,task}`, `.pi/prompts/task.md`,
+   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,dream-reflect,task}`,
+   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,dream-reflect,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow

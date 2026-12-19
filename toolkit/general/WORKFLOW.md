@@ -47,10 +47,10 @@ are workspace-relative unless `COWORKERS.md` names another canonical root.
   `stages/NN_*.md` and `README.md`.
 - **History & transitions:** Bottom is latest (`YYYY-MM-DD HH:MM`); never re-sort/invent
   times. Set `State: running` (`handoff --state running`) at implementation/run start,
-  transitioning on completion. Log approved architecture/scope/UX choices via `decide`
-  (or `handoff --decision`)—never skip `decide` when running `handoff`. Run `handoff`
-  before replying after verified edits, stage changes or commits (incl. `solo`/plans);
-  skip only pure Q&A/read-only work.
+  transitioning on completion. Log approved choices via `decide` (`--kind correction` on
+  user overrides) or `handoff --decision`—never skip `decide`. Run `handoff` before
+  replying after verified edits, stage changes or commits (incl. `solo`/plans); skip only
+  pure Q&A/read-only work.
 
 ## 4. Parallel work and claims
 

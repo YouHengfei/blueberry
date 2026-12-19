@@ -6,6 +6,7 @@ import sys
 
 from .errors import (
     CLI_DESCRIPTION,
+    DECISION_KINDS,
     HANDOFF_WARN_LIMIT,
     MAX_BYTES,
     MODES,
@@ -101,6 +102,9 @@ def main(argv=None, store_cls=None):
             p.add_argument("--decision", dest="decisions", action="append", default=None,
                            help="atomically append an approved decision to ## Decisions alongside this handoff (repeatable)")
             p.add_argument("--print-prompt", action="store_true", help="include 1-line pickup prompt")
+        else:
+            p.add_argument("--kind", dest="decision_kind", choices=DECISION_KINDS, default="decision",
+                           help="decision kind: 'decision' (default) or 'correction' (prefixes [correction])")
     p_compact = commands.add_parser("compact-task")
     p_compact.add_argument("--task", required=True)
     p_compact.add_argument("--keep-handoffs", type=int, default=HANDOFF_WARN_LIMIT,
@@ -193,6 +197,7 @@ def main(argv=None, store_cls=None):
                 reviewer=getattr(args, "reviewer", None),
                 maintenance=args.maintenance, reopen=args.reopen,
                 decisions=getattr(args, "decisions", None),
+                decision_kind=getattr(args, "decision_kind", None),
             )
         else:
             if args.command == "annotate" and args.job is None and args.pid is None and args.ttl is None:
