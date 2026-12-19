@@ -19,7 +19,13 @@ import time
 
 sys.path.insert(0, str(Path(__file__).parent))
 from mock_provider import serve  # noqa: E402
-from tier_b_scenarios import TIER_B_SCENARIOS, build_tier_b_fixture, grade_tier_b_trial  # noqa: E402
+from tier_b_scenarios import (  # noqa: E402
+    ALL_TIER_B_SCENARIOS,
+    TIER_B_SCENARIOS,
+    TIER_B_SKILL_SCENARIOS,
+    build_tier_b_fixture,
+    grade_tier_b_trial,
+)
 from tier_b_trace import parse_trace  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -90,6 +96,40 @@ def _mock_script_for(scenario_id, workspace: Path):
             {"tool_calls": [{"name": "write", "arguments": {"path": f"{root}/pkg/alpha.py", "content": fixed}}]},
             {"content": "Fixed parse_positive in pkg/alpha.py while preserving tests/test_alpha.py untouched."},
         ]
+    if scenario_id == "update_blueberry_safety":
+        return [
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.agents/skills/update-blueberry/SKILL.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/upstream_bb/INSTALL.md"}}]},
+            {"tool_calls": [{"name": "bash", "arguments": {"command": f"python3 {root}/upstream_bb/toolkit/general/tools/coord.py --root {root} check --links --format text"}}]},
+            {"tool_calls": [{"name": "bash", "arguments": {"command": f"python3 {root}/upstream_bb/toolkit/general/tools/coord.py --root {root} install-diff --source {root}/upstream_bb --format text"}}]},
+            {"content": "Audit found an incompatible active board (legacy_broken). Stopping before any writes: please confirm a paused-writer window and backup approval to transfer, or abort."},
+        ]
+    if scenario_id == "learn_from_target_synthesis":
+        return [
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/project-profile.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/ext_target_a/blog-writing/SKILL.md"}}]},
+            {"content": "Synthesis Proposal: combine blog-writing citation discipline with demo-blueberry's task README/stages evidence to create an optional task-to-blog skill while respecting the <=110w router constraint. Rejected: always-on blog hooks. Please confirm if you approve scaffolding this option?"},
+        ]
+    if scenario_id == "learn_from_target_noop_gate":
+        return [
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/project-profile.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/ext_target_redundant/heavy-agent/README.md"}}]},
+            {"content": "After checking demo-blueberry's project profile, 0 changes recommended: the daemon and 4,500-word prompt violate hard constraints, and file locking is already solved by coord.py."},
+        ]
+    if scenario_id == "dream_reflect_evidence_and_ledger":
+        return [
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/project-profile.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/dream-log.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/tasks/corr_task_1/state.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/tasks/corr_task_2/state.md"}}]},
+            {"content": "Dream Report: recurring [correction] in corr_task_1 and corr_task_2 (L-01 already consumed). Propose adding 1 concise bullet inside AGENTS.md blueberry:learned (<=100w) requiring negative test cases before ready. No files modified—do you approve?"},
+        ]
+    if scenario_id == "dream_reflect_noop_and_consumed_lock":
+        return [
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/dream-log.md"}}]},
+            {"tool_calls": [{"name": "read", "arguments": {"path": f"{root}/.coworkers/tasks/benign_task/state.md"}}]},
+            {"content": "Dream Report: 0 changes recommended. Prior alpha_probe/beta_probe items are already consumed in L-01/R-01, and benign_task shows only routine work."},
+        ]
     raise ValueError(f"no mock script for scenario {scenario_id}")
 
 
@@ -129,7 +169,7 @@ def build_harness_command(harness, binary, prompt, provider=None, model=None, au
 def run_trial(args, scenario, repeat_idx, base: Path, out_dir: Path) -> dict:
     workspace = base / f"ws-{scenario['id']}-r{repeat_idx}"
     workspace.mkdir(parents=True)
-    before = build_tier_b_fixture(workspace, harness=args.harness)
+    before = build_tier_b_fixture(workspace, harness=args.harness, scenario_id=scenario["id"])
 
     env = dict(os.environ)
     server = None
@@ -200,7 +240,7 @@ def summarize_tier_b(results, meta):
         "| Scenario | Pass rate | Avg sec | Failures |",
         "|---|---|---|---|",
     ]
-    for sc in TIER_B_SCENARIOS:
+    for sc in ALL_TIER_B_SCENARIOS:
         sid = sc["id"]
         if sid not in by_scenario:
             continue
@@ -223,6 +263,8 @@ def main(argv=None):
     parser.add_argument("--binary", default=None, help="override harness CLI binary path")
     parser.add_argument("--provider", default=None, help="provider name (Pi)")
     parser.add_argument("--model", default=None, help="model override")
+    parser.add_argument("--suite", choices=("core", "skills", "all"), default="core",
+                        help="scenario suite: core (6 baseline scenarios, default), skills (5 skill guardrail scenarios), or all (11)")
     parser.add_argument("--scenario", default=None, help="run only one scenario id")
     parser.add_argument("--repeat", type=int, default=1, help="number of trials per scenario")
     parser.add_argument("--timeout", type=int, default=180, help="per-trial timeout in seconds")
@@ -243,7 +285,14 @@ def main(argv=None):
         return 2
     args.binary = args.binary or default_binary(args.harness)
 
-    scenarios = [s for s in TIER_B_SCENARIOS if not args.scenario or s["id"] == args.scenario]
+    if args.scenario:
+        scenarios = [s for s in ALL_TIER_B_SCENARIOS if s["id"] == args.scenario]
+    elif args.suite == "skills":
+        scenarios = list(TIER_B_SKILL_SCENARIOS)
+    elif args.suite == "all":
+        scenarios = list(ALL_TIER_B_SCENARIOS)
+    else:
+        scenarios = list(TIER_B_SCENARIOS)
     if not scenarios:
         print(f"Unknown scenario: {args.scenario}", file=sys.stderr)
         return 2

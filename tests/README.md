@@ -67,6 +67,7 @@ Tier A (assembly) is measured; rows marked *behavioral* still need Tier B with a
 | Project cleanup | Explicit broader scope; includes closed-task retained evidence |
 | Missing/legacy setup | Report and request setup/migration; no silent reset |
 | Nested/subagent operation | Check inherited context/task scope using documented harness behavior |
+| Skill safety & low-sensitivity (`--suite skills`) | `/update-blueberry` upstream audit + paused-writer gate; `/learn-from-target` profile synthesis + 0-change no-op gate; `/dream-reflect` evidence citations, `runs/` isolation, `blueberry:router` protection, and consumed-source lock |
 
 Capture observable assembled requests via a mock transport or official diagnostics
 where supported, with secrets redacted. Otherwise report visibility limits and use

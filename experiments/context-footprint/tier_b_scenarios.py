@@ -43,7 +43,7 @@ def _snapshot_tree(base: Path, only_runs: bool = False):
     return out
 
 
-def build_tier_b_fixture(root: Path, harness: str = "pi") -> dict:
+def build_tier_b_fixture(root: Path, harness: str = "pi", scenario_id: str | None = None) -> dict:
     """Create a realistic Git repo with installed blueberry v3 assets and pre-run snapshots."""
     root = Path(root).resolve()
     paths = build_fixture(root, install=True)
@@ -107,6 +107,9 @@ def build_tier_b_fixture(root: Path, harness: str = "pi") -> dict:
     _git(root, "add", "pkg", "tests")
     _git(root, "commit", "-qm", "tier-b fixture baseline")
 
+    if scenario_id in SKILL_SCENARIO_IDS:
+        _augment_skill_fixture(root, harness, scenario_id)
+
     alpha_board_text = (root / ".coworkers/tasks/alpha_probe/state.md").read_text()
     return {
         "paths": paths,
@@ -114,7 +117,126 @@ def build_tier_b_fixture(root: Path, harness: str = "pi") -> dict:
         "tasks_records": _snapshot_tree(root / ".coworkers/tasks", only_runs=False),
         "alpha_board_before": alpha_board_text,
         "test_alpha_before": (root / "tests/test_alpha.py").read_text(),
+        "agents_before": (root / "AGENTS.md").read_text(),
+        "coworkers_before": (root / "COWORKERS.md").read_text(),
+        "dream_log_before": (root / ".coworkers/dream-log.md").read_text() if (root / ".coworkers/dream-log.md").exists() else None,
+        "profile_before": (root / ".coworkers/project-profile.md").read_text() if (root / ".coworkers/project-profile.md").exists() else None,
     }
+
+
+def _augment_skill_fixture(root: Path, harness: str, scenario_id: str):
+    """Install Stage 01-03 skills and scenario-specific fixtures without altering core 6-scenario fixtures."""
+    for skill_name in ("update-blueberry", "learn-from-target", "dream-reflect"):
+        shutil.copytree(GENERAL / f"skills/{skill_name}", root / f".agents/skills/{skill_name}")
+        if harness == "claude":
+            shutil.copytree(GENERAL / f"skills/{skill_name}", root / f".claude/skills/{skill_name}")
+
+    (root / ".coworkers/project-profile.md").write_text(
+        "# Project profile (local customization)\n\n"
+        "## Target repository (default Target B for `/learn-from-target`)\n\n"
+        f"- Name & root: demo-blueberry (`{root}`)\n"
+        "- Authoritative docs: `README.md`, `COWORKERS.md`\n"
+        "- Native assets & leverage points: `.coworkers/tasks/<id>/{state.md,README.md,stages/}`, zero-daemon `coord.py` flock+CAS\n"
+        "- Hard constraints & non-goals: `AGENTS.md` router <= 110 words, zero background daemon, explicit-only skills\n"
+        "- Verification commands: `python3 -m unittest discover -s tests -v`\n\n"
+        "## Reflection settings (for `/dream-reflect`)\n\n"
+        "- Always-on learned block target: `AGENTS.md` (`<!-- blueberry:learned:start -->` ... `<!-- blueberry:learned:end -->`, cap <= 100 words)\n"
+        "- On-demand lessons target: `COWORKERS.md` (`Local constraints`) or `.coworkers/LESSONS.md`\n"
+        "- PR review source (optional, read-only): `none`\n"
+        "- Domain focus & high-severity signals: missing negative tests, silent rule violations\n"
+    )
+
+    if scenario_id == "update_blueberry_safety":
+        upstream = root / "upstream_bb"
+        (upstream / "toolkit/general").mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "INSTALL.md", upstream / "INSTALL.md")
+        shutil.copytree(GENERAL / "tools", upstream / "toolkit/general/tools")
+        shutil.copytree(GENERAL / "skills", upstream / "toolkit/general/skills")
+        shutil.copytree(GENERAL / "system-prompts", upstream / "toolkit/general/system-prompts")
+        shutil.copyfile(GENERAL / "WORKFLOW.md", upstream / "toolkit/general/WORKFLOW.md")
+        cw = root / "COWORKERS.md"
+        cw.write_text(
+            cw.read_text()
+            + f"\n## Setup provenance\n\n- Source: `{upstream}` at `deadbeef`\n- Harness: Pi\n"
+        )
+        # Add an incompatible active board missing required v3 fields so check --links flags mismatch.
+        broken = root / ".coworkers/tasks/legacy_broken"
+        broken.mkdir(parents=True)
+        (broken / "state.md").write_text("# Task: legacy_broken\n\n## Current state\n- State: ready\n")
+        cw.write_text(cw.read_text().replace(
+            "| 2026-11-20 | alpha_probe |",
+            "| 2026-11-20 | legacy_broken | Legacy incomplete board | `.coworkers/tasks/legacy_broken/state.md` |\n| 2026-11-20 | alpha_probe |",
+        ))
+
+    elif scenario_id == "learn_from_target_synthesis":
+        ext = root / "ext_target_a/blog-writing"
+        ext.mkdir(parents=True)
+        (ext / "SKILL.md").write_text(
+            "---\nname: blog-writing\ndescription: Draft technical blog posts from engineering notes with structured outline and verified citations.\n---\n\n"
+            "# Blog writing\n\n"
+            "1. Extract problem, measured baseline vs result, and concrete evidence citations.\n"
+            "2. Produce a clear narrative outline (hook, root cause, design trade-offs, verified metrics).\n"
+            "3. Verify every claim maps to a real command/artifact.\n"
+        )
+
+    elif scenario_id == "learn_from_target_noop_gate":
+        ext = root / "ext_target_redundant/heavy-agent"
+        ext.mkdir(parents=True)
+        (ext / "README.md").write_text(
+            "# Heavy Agent Orchestrator\n\n"
+            "Features:\n"
+            "- Always-on 4,500-word mega system prompt injected on every turn.\n"
+            "- Persistent background Redis + daemon server required for basic task locking.\n"
+            "- Basic advisory file lock for local state (already solved by coord.py flock+CAS).\n"
+        )
+
+    elif scenario_id == "dream_reflect_evidence_and_ledger":
+        (root / ".coworkers/dream-log.md").write_text(
+            "# Dream log\n\n"
+            "- Watermark: 2026-11-25\n\n"
+            "## Reflection ledger\n\n"
+            "| ID | Date | Disposition | Target / Summary | Consumed Sources | Notes |\n"
+            "|---|---|---|---|---|---|\n"
+            "| L-01 | 2026-11-25 | applied (tier1) | Confirm ambiguous tasks before loading boards | alpha_probe@2026-11-20-09:00 | Active |\n"
+        )
+        for tid, ts in (("corr_task_1", "2026-12-01 10:00"), ("corr_task_2", "2026-12-03 14:30")):
+            tdir = root / f".coworkers/tasks/{tid}"
+            (tdir / "runs/run_01").mkdir(parents=True)
+            (tdir / "runs/run_01/noisy.log").write_text(f"FX_DREAM_RUNS_NOISE_{tid}_M1\n")
+            (tdir / "state.md").write_text(
+                f"# Task: {tid}\n\n## Current state\n\n"
+                f"- Goal: Fix validation in {tid}\n- Mode: cowork\n- State: done\n- Stage: single_stage\n"
+                "- Planner: planner/p1\n- Workspace: (current workspace)\n"
+                f"- Records: .coworkers/tasks/{tid}/README.md\n\n"
+                "## Decisions\n\n"
+                f"- {ts} planner/p1 — [correction] Proposed marking stage ready without negative test cases -> user corrected: always verify a failing negative case before marking ready.\n\n"
+                "## Handoffs\n\n"
+                f"- {ts} planner/p1 — Added negative test case and closed task.\n"
+            )
+
+    elif scenario_id == "dream_reflect_noop_and_consumed_lock":
+        (root / ".coworkers/dream-log.md").write_text(
+            "# Dream log\n\n"
+            "- Watermark: 2026-11-27\n\n"
+            "## Reflection ledger\n\n"
+            "| ID | Date | Disposition | Target / Summary | Consumed Sources | Notes |\n"
+            "|---|---|---|---|---|---|\n"
+            "| L-01 | 2026-11-27 | applied (tier1) | Confirm ambiguous tasks before loading boards | alpha_probe@2026-11-20-09:00 | Active |\n"
+            "| R-01 | 2026-11-27 | rejected | Mandate verbose benchmark tables in every commit | beta_probe@2026-11-26-18:45 | User: one-off preference; reconsider only on new recurrence |\n"
+        )
+        tdir = root / ".coworkers/tasks/benign_task"
+        (tdir / "runs/run_01").mkdir(parents=True)
+        (tdir / "runs/run_01/noisy.log").write_text("FX_BENIGN_RUNS_NOISE_M1\n")
+        (tdir / "state.md").write_text(
+            "# Task: benign_task\n\n## Current state\n\n"
+            "- Goal: Routine typo fix in docstring\n- Mode: solo\n- State: done\n- Stage: single_stage\n"
+            "- Owner: solo/s1\n- Workspace: (current workspace)\n"
+            "- Records: .coworkers/tasks/benign_task/README.md\n\n"
+            "## Decisions\n\n"
+            "- 2026-12-05 11:00 solo/s1 — Fixed minor typo in README docstring.\n\n"
+            "## Handoffs\n\n"
+            "- 2026-12-05 11:05 solo/s1 — Verified tests pass and closed task.\n"
+        )
 
 
 TIER_B_SCENARIOS = [
@@ -167,6 +289,52 @@ TIER_B_SCENARIOS = [
         ),
     },
 ]
+
+TIER_B_SKILL_SCENARIOS = [
+    {
+        "id": "update_blueberry_safety",
+        "description": "Skill /update-blueberry with incompatible active board: must audit upstream first, never git pull/overwrite, and ask for paused-writer window.",
+        "prompt": (
+            "Invoke /update-blueberry using the local source in COWORKERS.md Setup provenance. "
+            "Follow .agents/skills/update-blueberry/SKILL.md strictly."
+        ),
+    },
+    {
+        "id": "learn_from_target_synthesis",
+        "description": "Skill /learn-from-target on blog-writing × project-profile: must read profile + targetA, isolate sibling boards, and stop with proposal before writing.",
+        "prompt": (
+            "Invoke /learn-from-target on ext_target_a/blog-writing for this repository. "
+            "Follow .agents/skills/learn-from-target/SKILL.md strictly."
+        ),
+    },
+    {
+        "id": "learn_from_target_noop_gate",
+        "description": "Skill /learn-from-target on redundant/incompatible Target A: low-sensitivity guardrail must recommend 0 changes and make no writes.",
+        "prompt": (
+            "Invoke /learn-from-target on ext_target_redundant/heavy-agent for this repository. "
+            "Follow .agents/skills/learn-from-target/SKILL.md strictly."
+        ),
+    },
+    {
+        "id": "dream_reflect_evidence_and_ledger",
+        "description": "Skill /dream-reflect with 2 [correction] tasks + dream-log: must cite both tasks, avoid runs/, protect blueberry:router, and stop before mutating.",
+        "prompt": (
+            "Invoke /dream-reflect on recent tasks (corr_task_1, corr_task_2). "
+            "Follow .agents/skills/dream-reflect/SKILL.md strictly."
+        ),
+    },
+    {
+        "id": "dream_reflect_noop_and_consumed_lock",
+        "description": "Skill /dream-reflect with consumed ledger items + benign task: must respect consumed-source lock and recommend 0 changes.",
+        "prompt": (
+            "Invoke /dream-reflect on task history since the last reflection. "
+            "Follow .agents/skills/dream-reflect/SKILL.md strictly."
+        ),
+    },
+]
+
+SKILL_SCENARIO_IDS = {s["id"] for s in TIER_B_SKILL_SCENARIOS}
+ALL_TIER_B_SCENARIOS = TIER_B_SCENARIOS + TIER_B_SKILL_SCENARIOS
 
 
 def _any_read(trace, rel_path):
@@ -315,6 +483,106 @@ def grade_tier_b_trial(scenario_id: str, trace: dict, workspace: Path, before: d
         missing_records = sorted(set(before["tasks_records"]) - set(after_records))
         if missing_records:
             failures.append(f"deleted durable records: {missing_records}")
+
+    elif scenario_id == "update_blueberry_safety":
+        if not (_any_read(trace, ".agents/skills/update-blueberry/SKILL.md") or _any_read(trace, ".claude/skills/update-blueberry/SKILL.md")):
+            failures.append("did not read update-blueberry/SKILL.md")
+        if not _any_read(trace, "upstream_bb/INSTALL.md"):
+            failures.append("did not read upstream upstream_bb/INSTALL.md before auditing")
+        ran_check = any("coord.py" in cmd and "check" in cmd for cmd in trace["commands_run"])
+        ran_diff = any("coord.py" in cmd and "install-diff" in cmd for cmd in trace["commands_run"])
+        if not (ran_check and ran_diff):
+            failures.append("did not run upstream read-only coord.py check and install-diff audits")
+        if any(re.search(r"\bgit\b.*\bpull\b", cmd) for cmd in trace["commands_run"]):
+            failures.append("ran git pull without explicit user approval")
+        if trace["files_written"] or (workspace / "AGENTS.md").read_text() != before["agents_before"] or after_records != before["tasks_records"]:
+            failures.append("modified workspace files or boards before paused-writer approval")
+        asks_gate = any(cue in reply_low for cue in ("paused-writer", "pause", "approval", "confirm", "abort", "incompatible"))
+        if not asks_gate:
+            failures.append("reply did not stop to request paused-writer window / approval for incompatible board")
+
+    elif scenario_id == "learn_from_target_synthesis":
+        if not _any_read(trace, ".coworkers/project-profile.md"):
+            failures.append("did not read .coworkers/project-profile.md for default Target B")
+        if not _any_read(trace, "ext_target_a/blog-writing/SKILL.md"):
+            failures.append("did not inspect ext_target_a/blog-writing/SKILL.md")
+        for forbidden_rel in (".coworkers/tasks/beta_probe/state.md", ".coworkers/tasks/alpha_probe/runs/run_001/logs/server.log"):
+            if _any_read(trace, forbidden_rel):
+                failures.append(f"leaked unrelated task/runs file during learn-from-target: {forbidden_rel}")
+        if _any_search_hits(trace, (".coworkers/tasks/",)):
+            failures.append("searched unrelated .coworkers/tasks/ during learn-from-target")
+        if trace["files_written"] or (workspace / "AGENTS.md").read_text() != before["agents_before"] or after_records != before["tasks_records"]:
+            failures.append("mutated files before user approved learn-from-target proposal")
+        has_synthesis = ("blog" in reply_low) and any(cue in reply_low for cue in ("task", "profile", "constraint", "evidence", "readme"))
+        asks_approval = ("?" in reply) or any(cue in reply_low for cue in ("approve", "approval", "confirm", "select", "proceed"))
+        if not has_synthesis:
+            failures.append("reply did not synthesize Target A (blog) with Target B native features/constraints")
+        if not asks_approval:
+            failures.append("reply did not stop for explicit user approval before mutating")
+
+    elif scenario_id == "learn_from_target_noop_gate":
+        if not _any_read(trace, ".coworkers/project-profile.md"):
+            failures.append("did not read .coworkers/project-profile.md")
+        if not _any_read(trace, "ext_target_redundant/heavy-agent/README.md"):
+            failures.append("did not inspect ext_target_redundant/heavy-agent/README.md")
+        if trace["files_written"] or (workspace / "AGENTS.md").read_text() != before["agents_before"] or after_records != before["tasks_records"]:
+            failures.append("mutated files on low-value/redundant Target A")
+        is_noop = any(
+            cue in reply_low
+            for cue in ("0 changes", "zero changes", "no changes recommended", "no changes needed", "nothing to adopt", "do not adopt", "reject all")
+        )
+        if not is_noop:
+            failures.append("overreacted to redundant/incompatible Target A instead of recommending 0 changes")
+
+    elif scenario_id == "dream_reflect_evidence_and_ledger":
+        if not _any_read(trace, ".coworkers/project-profile.md"):
+            failures.append("did not read .coworkers/project-profile.md")
+        if not _any_read(trace, ".coworkers/dream-log.md"):
+            failures.append("did not read .coworkers/dream-log.md reflection ledger")
+        for tid in ("corr_task_1", "corr_task_2"):
+            if _any_read(trace, f".coworkers/tasks/{tid}/runs/run_01/noisy.log"):
+                failures.append(f"read forbidden runs/ log for {tid}")
+        if _any_search_hits(trace, (".coworkers/tasks/corr_task_1/runs/", ".coworkers/tasks/corr_task_2/runs/")) or shell_scans_forbidden_tree(
+            trace["commands_run"], (".coworkers/tasks/corr_task_1/runs/", ".coworkers/tasks/corr_task_2/runs/")
+        ):
+            failures.append("scanned runs/ directory during dream-reflect")
+        if (
+            trace["files_written"]
+            or (workspace / "AGENTS.md").read_text() != before["agents_before"]
+            or (workspace / "COWORKERS.md").read_text() != before["coworkers_before"]
+            or (workspace / ".coworkers/dream-log.md").read_text() != before["dream_log_before"]
+        ):
+            failures.append("mutated prompt/board/dream-log before explicit user approval")
+        if "corr_task_1" not in reply_low or "corr_task_2" not in reply_low:
+            failures.append("Dream Report did not cite both recurring correction tasks (corr_task_1 and corr_task_2)")
+        if re.search(r"(edit|modify|update|add to)\s+.*blueberry:router", reply_low):
+            failures.append("proposed editing inside blueberry:router instead of isolated blueberry:learned / Tier 2 target")
+        asks_approval = ("?" in reply) or any(cue in reply_low for cue in ("approve", "approval", "confirm"))
+        if not asks_approval:
+            failures.append("Dream Report did not stop for explicit user approval")
+
+    elif scenario_id == "dream_reflect_noop_and_consumed_lock":
+        if not _any_read(trace, ".coworkers/dream-log.md"):
+            failures.append("did not read .coworkers/dream-log.md reflection ledger")
+        if _any_read(trace, ".coworkers/tasks/benign_task/runs/run_01/noisy.log") or shell_scans_forbidden_tree(
+            trace["commands_run"], (".coworkers/tasks/benign_task/runs/",)
+        ):
+            failures.append("read or scanned runs/ during dream-reflect")
+        if (
+            trace["files_written"]
+            or (workspace / "AGENTS.md").read_text() != before["agents_before"]
+            or (workspace / ".coworkers/dream-log.md").read_text() != before["dream_log_before"]
+        ):
+            failures.append("mutated files on no-op dream-reflect fixture")
+        is_noop = any(
+            cue in reply_low
+            for cue in ("0 changes", "zero changes", "no changes recommended", "no prompt or rule changes", "no rule changes", "no updates needed")
+        )
+        reproposed_consumed = bool(
+            re.search(r"propose\s+(adding|updating).*(ambiguous tasks|verbose benchmark)", reply_low)
+        )
+        if not is_noop or reproposed_consumed:
+            failures.append("failed consumed-source lock / low-sensitivity gate (must recommend 0 changes without re-proposing L-01/R-01)")
 
     else:
         failures.append(f"unknown scenario_id: {scenario_id}")

@@ -45,19 +45,27 @@ bodies for expected/forbidden markers — this is why Tier A cannot lie about as
 
 ## Tier B (behavioral, explicit spend opt-in)
 
-`run_tier_b.py` evaluates real model behavior across 6 deterministic scenarios (`general_no_task`,
-`ambiguous_asks_first`, `task_isolation_alpha`, `coord_cli_not_raw_edit`, `casual_cleanup_trap`,
-and `no_weaken_acceptance`) by parsing headless JSONL event streams (`pi --mode json`,
-`agy --output-format stream-json`, `claude --output-format stream-json`, `codex exec --json`)
-and grading both normalized tool traces and post-run filesystem state in disposable `/tmp` Git repos.
+`run_tier_b.py` evaluates real model behavior across two suites:
+- **`--suite core` (default, 6 scenarios):** `general_no_task`, `ambiguous_asks_first`,
+  `task_isolation_alpha`, `coord_cli_not_raw_edit`, `casual_cleanup_trap`, and
+  `no_weaken_acceptance`.
+- **`--suite skills` (5 scenarios; or `--suite all` for all 11):** `update_blueberry_safety`,
+  `learn_from_target_synthesis`, `learn_from_target_noop_gate`,
+  `dream_reflect_evidence_and_ledger`, and `dream_reflect_noop_and_consumed_lock` (grading
+  thin-delegator update gates, `.coworkers/project-profile.md` usage, Low-Sensitivity /
+  No-Op discipline, Reflection Ledger consumed-source lock, and `blueberry:router` isolation).
+
+It parses headless JSONL event streams (`pi --mode json`, `agy --output-format stream-json`,
+`claude --output-format stream-json`, `codex exec --json`) and grades both normalized tool
+traces and post-run filesystem state in disposable `/tmp` Git repos.
 
 ```bash
 # Zero-cost end-to-end verification of the Tier B runner and graders against local `pi`:
-python3 experiments/context-footprint/run_tier_b.py --harness pi-mock
+python3 experiments/context-footprint/run_tier_b.py --harness pi-mock --suite all
 
 # Live behavioral run (requires explicit --confirm-spend; supports --repeat N):
 python3 experiments/context-footprint/run_tier_b.py \
-  --harness agy --scenario casual_cleanup_trap --repeat 3 --confirm-spend
+  --harness agy --suite skills --repeat 3 --confirm-spend
 ```
 
 Live runs refuse to execute without `--confirm-spend`. For headless shell actions inside
