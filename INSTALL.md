@@ -116,15 +116,15 @@ Using [toolkit/README.md](toolkit/README.md) and the selected adapter(s), list e
 to create, merge or preserve:
 
 - Generic workflow assets: `COWORKERS.md`, `.coworkers/WORKFLOW.md`,
-  `.coworkers/shared/README.md`, `.coworkers/tasks/README.md`, and
-  `.coworkers/tools/{coord.py,coord_lib/,README.md}`.
+  `.coworkers/project-profile.md`, `.coworkers/shared/README.md`,
+  `.coworkers/tasks/README.md`, and `.coworkers/tools/{coord.py,coord_lib/,README.md}`.
 - Router destination: `AGENTS.md` by default. If `AGENTS.md` is already Git-tracked,
   **ask the user explicitly** before modifying it (since `info/exclude` cannot hide edits
   to tracked files), offering either the marked additive merge in `AGENTS.md` or the
   harness's untracked zero-tracked-diff fallback.
-- Selected explicit skills (`task-cleaner`, `fork-task`, `update-blueberry`) in
-  `.agents/skills/<name>/` (or `.claude/skills/<name>/` for Claude Code) and, if wanted,
-  the harness's optional `/task` helper.
+- Selected explicit skills (`task-cleaner`, `fork-task`, `update-blueberry`,
+  `learn-from-target`) in `.agents/skills/<name>/` (or `.claude/skills/<name>/` for
+  Claude Code) and, if wanted, the harness's optional `/task` helper.
 - Canonical coordination root on a local POSIX filesystem across participating worktrees
   (see [coordination helper limits](toolkit/general/tools/README.md)); never promise
   network/distributed filesystem locking guarantees.
@@ -137,10 +137,14 @@ to create, merge or preserve:
   or update only the `<!-- blueberry:router:start -->` ... `<!-- blueberry:router:end -->`
   block (ask before reordering or removing anything). If using `.agents/rules/blueberry.md`
   as an approved Antigravity fallback, prepend required `trigger: always_on` YAML frontmatter.
-- Copy absent approved templates (`COWORKERS.md`, `.coworkers/shared/README.md`,
-  `.coworkers/tasks/README.md`), [WORKFLOW.md](toolkit/general/WORKFLOW.md) and
-  `.coworkers/tools/`. Populate only verified root, doc, check and namespace pointers;
-  never invent owners, claims or tasks. Record setup provenance in `COWORKERS.md`: source
+- Copy absent approved templates (`COWORKERS.md`, `.coworkers/project-profile.md` from
+  [PROJECT_PROFILE.template.md](toolkit/general/templates/PROJECT_PROFILE.template.md),
+  `.coworkers/shared/README.md`, `.coworkers/tasks/README.md`),
+  [WORKFLOW.md](toolkit/general/WORKFLOW.md) and `.coworkers/tools/`. Populate only
+  verified root, doc, check, constraint and namespace pointers (confirming the repo's
+  default Target B / reflection defaults in `.coworkers/project-profile.md` so generic
+  skills adapt to the adopting repo without editing installed `SKILL.md` copies); never
+  invent owners, claims or tasks. Record setup provenance in `COWORKERS.md`: source
   checkout/revision, installed harness(es), and exact installed asset paths.
 - Create `.coworkers/tasks/<task_id>/{state.md,README.md}` only when the user explicitly
   authorizes starting a specific task (`coord.py init-task`); use `coord.py` for
@@ -163,9 +167,11 @@ to create, merge or preserve:
     append missing rules inside a `# blueberry:exclude:start` ... `# blueberry:exclude:end`
     block for untracked local-only harness assets: `/AGENTS.md` (only when newly created
     for local-only use), `/.agents/skills/task-cleaner/`,
-    `/.agents/skills/fork-task/`, `/.agents/skills/update-blueberry/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
+    `/.agents/skills/fork-task/`, `/.agents/skills/update-blueberry/`,
+    `/.agents/skills/learn-from-target/`, `/.agents/skills/task/`, `/.pi/prompts/task.md`,
     `/.claude/skills/task-cleaner/`, `/.claude/skills/fork-task/`,
-    `/.claude/skills/update-blueberry/`, `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
+    `/.claude/skills/update-blueberry/`, `/.claude/skills/learn-from-target/`,
+    `/.claude/skills/task/`, or an approved fallback router (`/.pi/APPEND_SYSTEM.md`,
     `/.agents/rules/blueberry.md`, `/.claude/rules/blueberry.md`)—plus `/.coworkers/` and
     `/COWORKERS.md` here if the user chose the zero-tracked-diff fallback instead of
     `.gitignore`.
@@ -205,9 +211,11 @@ to create, merge or preserve:
   - **Starter actions:** inspect active work (`/task` or `python3 .coworkers/tools/coord.py status --format text`);
     start a `cowork` task (*"Start task `<id>` as Planner to …"*, then `/task <id> executor`
     in a second session); start a `solo` task (*"Start solo task `<id>` to …"* or
-    `/task <id> solo`); branch, clean, or update (`/fork-task` for a parallel track with
-    origin untouched; `/task-cleaner` for explicit `runs/` cleanup and board compaction;
-    `/update-blueberry` for safe future updates without copy-pasting the update prompt).
+    `/task <id> solo`); branch, clean, synthesize, or update (`/fork-task` for a parallel
+    track with origin untouched; `/task-cleaner` for explicit `runs/` cleanup and board
+    compaction; `/learn-from-target` to synthesize external skills/repos against your
+    `.coworkers/project-profile.md`; `/update-blueberry` for safe future updates without
+    copy-pasting the update prompt).
   - **Start fresh:** advise the user to open a **new session** for actual project work
     (clean context without setup noise, and guarantees the newly installed router/skills
     are loaded cleanly).
@@ -281,7 +289,9 @@ Installed copies change only through this explicit comparison, compatibility-aud
      - If writers cannot pause or the user declines transferring incompatible task assets,
        **abort the incompatible update** and keep existing installed assets untouched.
    - Copy updated generic/harness files (including full `.coworkers/tools/coord_lib/`),
-     preserve `COWORKERS.md` index entries, boards/claims, task records and unrelated harness
+     preserve `COWORKERS.md` index entries, `.coworkers/project-profile.md` (if absent on
+     an older install, offer to initialize it once from `PROJECT_PROFILE.template.md`),
+     boards/claims, task records and unrelated harness
      files; update `Setup provenance` with the new source revision and asset list; refresh
      `.gitignore` / `info/exclude` entries; and run
      `python3 <target-repository>/.coworkers/tools/coord.py --root <canonical-root> install-diff --source <blueberry-checkout> --write-manifest --format text`
@@ -322,7 +332,8 @@ Installed copies change only through this explicit comparison, compatibility-aud
    commands (and advise starting a fresh session if the router or skills changed). Skip
    repeating the full first-time quick-start card; briefly note only newly added commands,
    skills or tools (for example `coord_lib/`, `coord.py check`, `/task-cleaner`, `/fork-task`,
-   `/update-blueberry`, `solo` mode, `migrate-layout`, and optional `blue-ui`).
+   `/update-blueberry`, `/learn-from-target`, `.coworkers/project-profile.md`, `solo` mode,
+   `migrate-layout`, and optional `blue-ui`).
 
 ## Uninstall procedure
 
@@ -332,8 +343,8 @@ to the project:
 1. **Inventory first:** list blueberry-installed files, marked `AGENTS.md` router block,
    `# blueberry:ignore:start` ... `# blueberry:ignore:end` rules in `.gitignore`, and
    `# blueberry:exclude:start` ... `# blueberry:exclude:end` rules in `info/exclude` from
-   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,task}`,
-   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,task}`, `.pi/prompts/task.md`,
+   provenance and adapter locations (`.agents/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,task}`,
+   `.claude/skills/{task-cleaner,local-tests-cleaner,fork-task,update-blueberry,learn-from-target,task}`, `.pi/prompts/task.md`,
    approved fallback router files, `.coworkers/{WORKFLOW.md,tools/}`). Ask before touching
    anything without clear blueberry provenance or with local edits.
 2. **Remove only installed pieces:** delete approved blueberry skill/prompt/helper/workflow

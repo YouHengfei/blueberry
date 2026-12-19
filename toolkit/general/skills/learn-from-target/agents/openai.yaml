@@ -1,0 +1,5 @@
+interface:
+  display_name: "Learn from Target"
+  short_description: "Analyze Target A and propose only necessary, high-leverage adaptations tailored to Target B."
+policy:
+  allow_implicit_invocation: false

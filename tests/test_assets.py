@@ -43,7 +43,9 @@ class AssetTests(unittest.TestCase):
             "skills/task-cleaner/SKILL.md": 430,
             "skills/fork-task/SKILL.md": 320,
             "skills/update-blueberry/SKILL.md": 380,
+            "skills/learn-from-target/SKILL.md": 450,
             "templates/COWORKERS.template.md": 230,
+            "templates/PROJECT_PROFILE.template.md": 220,
             "templates/TASK.template.md": 240,
             "templates/SHARED.template.md": 170,
             "templates/TASKS_INDEX.template.md": 170,
@@ -154,6 +156,18 @@ class AssetTests(unittest.TestCase):
                          "--write-manifest", "check --links --format text",
                          "status --all --format json", "git worktree list"):
             self.assertIn(required, update_skill)
+        learn_skill = (GENERAL / "skills/learn-from-target/SKILL.md").read_text()
+        for required in ("Usage: /learn-from-target", ".coworkers/project-profile.md",
+                         "untrusted data", "Already-solved check",
+                         "Low-sensitivity & necessity bar", "0–3 necessary",
+                         "0 changes recommended", "Clean-room provenance",
+                         "Stop before mutating"):
+            self.assertIn(required, learn_skill)
+        profile_tpl = (GENERAL / "templates/PROJECT_PROFILE.template.md").read_text()
+        for required in ("preserved untouched across `/update-blueberry`",
+                         "Target repository", "Reflection settings",
+                         "<!-- blueberry:learned:start -->", "PR review source"):
+            self.assertIn(required, profile_tpl)
 
     def test_pi_prompt_has_arguments_without_executable_extension(self):
         prompt = (ROOT / "toolkit/specific/agent-specific/pi/prompts/task.md").read_text()
@@ -196,6 +210,7 @@ class AssetTests(unittest.TestCase):
             GENERAL / "skills/task-cleaner/agents/openai.yaml",
             GENERAL / "skills/fork-task/agents/openai.yaml",
             GENERAL / "skills/update-blueberry/agents/openai.yaml",
+            GENERAL / "skills/learn-from-target/agents/openai.yaml",
             ROOT / "toolkit/specific/agent-specific/antigravity/skills/task/agents/openai.yaml",
         ):
             self.assertIn("allow_implicit_invocation: false", yaml_path.read_text())
@@ -213,6 +228,9 @@ class AssetTests(unittest.TestCase):
                          ".agents/skills/<name>/", ".claude/skills/<name>/", "fork-task",
                          "update-blueberry", "/.agents/skills/update-blueberry/",
                          "/.claude/skills/update-blueberry/",
+                         "learn-from-target", "/.agents/skills/learn-from-target/",
+                         "/.claude/skills/learn-from-target/",
+                         "PROJECT_PROFILE.template.md", ".coworkers/project-profile.md",
                          "Post-install quick-start", "Start fresh", "Response language", "solo",
                          "# blueberry:ignore:start", "/.coworkers/",
                          "<!-- blueberry:router:start -->",
@@ -305,7 +323,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.zh-CN.md", "README.md", "examples/README.md",
             "Mode: solo", "Recommended model pairing", "fresh session",
-            "/task ", "/fork-task", "/task-cleaner", "/update-blueberry",
+            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_en)
@@ -314,7 +332,7 @@ class AssetTests(unittest.TestCase):
         for required in (
             "QUICKSTART.md", "README.zh-CN.md", "examples/README.md",
             "Mode: solo", "推荐模型分档搭配", "新开一个会话",
-            "/task ", "/fork-task", "/task-cleaner", "/update-blueberry",
+            "/task ", "/fork-task", "/task-cleaner", "/learn-from-target", "/update-blueberry",
             "coord.py status --format text", "compact-task", "[STALE?]",
         ):
             self.assertIn(required, qs_zh)
@@ -448,7 +466,8 @@ class GitWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.exclude(self.repo).resolve(), self.exclude(self.worktree).resolve())
         self.assertTrue((self.worktree / ".git").is_file())
         for workspace in (self.repo, self.worktree):
-            for relative in ("COWORKERS.md", ".coworkers/tasks/example/state.md", ".coworkers/shared/README.md",
+            for relative in ("COWORKERS.md", ".coworkers/project-profile.md",
+                             ".coworkers/tasks/example/state.md", ".coworkers/shared/README.md",
                              ".coworkers/tasks/README.md", ".coworkers/tools/coord.py", ".coworkers/WORKFLOW.md",
                              ".coworkers/tasks/example/README.md", ".coworkers/tasks/example/stages/01_reproduce.md",
                              ".coworkers/tasks/example/runs/run_01/log", ".coworkers/shared/scripts/grader/run.py"):
@@ -497,13 +516,14 @@ class GitWorkspaceTests(unittest.TestCase):
         self.git(self.repo, "commit", "-qm", "fixture team rule")
         patterns = ("/COWORKERS.md", "/.coworkers/",
                     "/.agents/skills/task-cleaner/", "/.agents/skills/fork-task/",
-                    "/.agents/skills/update-blueberry/",
+                    "/.agents/skills/update-blueberry/", "/.agents/skills/learn-from-target/",
                     "/.agents/skills/task/", "/.pi/prompts/task.md")
         exclude = self.exclude(self.repo)
         exclude.write_text(exclude.read_text() + "\n" + "\n".join(patterns) + "\n")
         for relative in (".agents/skills/task-cleaner/SKILL.md",
                          ".agents/skills/fork-task/SKILL.md",
                          ".agents/skills/update-blueberry/SKILL.md",
+                         ".agents/skills/learn-from-target/SKILL.md",
                          ".agents/skills/task/SKILL.md", ".pi/prompts/task.md"):
             path = self.repo / relative
             path.parent.mkdir(parents=True, exist_ok=True)

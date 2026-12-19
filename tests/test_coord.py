@@ -1667,6 +1667,45 @@ class CoordinationTests(unittest.TestCase):
         by_path_real = {item["path"]: item["status"] for item in json.loads(diff_real.stdout)["files"]}
         self.assertEqual(by_path_real[".agents/skills/update-blueberry/SKILL.md"], "unchanged")
 
+    def test_install_diff_tracks_learn_from_target_and_preserves_project_profile(self):
+        # Older install with fork-task + local customized .coworkers/project-profile.md.
+        coworkers = (ROOT / "toolkit/general/templates/COWORKERS.template.md").read_text(encoding="utf-8")
+        self.store.update("COWORKERS.md", "missing", coworkers)
+        (self.root / ".agents/skills/fork-task").mkdir(parents=True, exist_ok=True)
+        (self.root / ".agents/skills/fork-task/SKILL.md").write_bytes(
+            (ROOT / "toolkit/general/skills/fork-task/SKILL.md").read_bytes()
+        )
+        profile_path = self.root / ".coworkers/project-profile.md"
+        profile_text = "# Project profile\n\n- Name & root: custom-app (/tmp/custom-app)\n"
+        profile_path.write_text(profile_text, encoding="utf-8")
+
+        # install-diff discovers missing learn-from-target and NEVER flags project-profile.md as managed drift.
+        diff_before = self.cli("install-diff", "--source", str(ROOT))
+        self.assertEqual(diff_before.returncode, 0, diff_before.stderr)
+        by_path = {item["path"]: item["status"] for item in json.loads(diff_before.stdout)["files"]}
+        self.assertEqual(by_path[".agents/skills/learn-from-target/SKILL.md"], "missing_local")
+        self.assertNotIn(".coworkers/project-profile.md", by_path)
+
+        # Installing learn-from-target and writing manifest tracks the skill while keeping project-profile untouched.
+        dest = self.root / ".agents/skills/learn-from-target/SKILL.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((ROOT / "toolkit/general/skills/learn-from-target/SKILL.md").read_bytes())
+        wm = self.cli("install-diff", "--source", str(ROOT), "--write-manifest")
+        self.assertEqual(wm.returncode, 0, wm.stderr)
+        by_path_after = {item["path"]: item["status"] for item in json.loads(wm.stdout)["files"]}
+        self.assertEqual(by_path_after[".agents/skills/learn-from-target/SKILL.md"], "unchanged")
+        self.assertNotIn(".coworkers/project-profile.md", by_path_after)
+        self.assertEqual(profile_path.read_text(encoding="utf-8"), profile_text)
+        manifest = json.loads((self.root / ".coworkers/install-manifest.json").read_text(encoding="utf-8"))
+        self.assertIn(".agents/skills/learn-from-target/SKILL.md", manifest["files"])
+        self.assertNotIn(".coworkers/project-profile.md", manifest["files"])
+
+        # coord.py check --task --links stays clean with .coworkers/project-profile.md present.
+        self.store.init_task("profile_ok", "Verify check with project profile", "planner/p1")
+        chk = self.cli("check", "--task", "profile_ok", "--links", "--format", "text")
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+        self.assertIn("Check: OK", chk.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

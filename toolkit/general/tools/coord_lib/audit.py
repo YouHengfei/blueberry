@@ -497,11 +497,13 @@ class AuditMixin:
             (".agents/skills/task-cleaner/SKILL.md", "toolkit/general/skills/task-cleaner/SKILL.md", None),
             (".agents/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
             (".agents/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
+            (".agents/skills/learn-from-target/SKILL.md", "toolkit/general/skills/learn-from-target/SKILL.md", None),
             (".agents/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
             (".pi/prompts/task.md", "toolkit/specific/agent-specific/pi/prompts/task.md", None),
             (".claude/skills/task-cleaner/SKILL.md", "toolkit/general/skills/task-cleaner/SKILL.md", None),
             (".claude/skills/fork-task/SKILL.md", "toolkit/general/skills/fork-task/SKILL.md", None),
             (".claude/skills/update-blueberry/SKILL.md", "toolkit/general/skills/update-blueberry/SKILL.md", None),
+            (".claude/skills/learn-from-target/SKILL.md", "toolkit/general/skills/learn-from-target/SKILL.md", None),
             (".claude/skills/task/SKILL.md", "toolkit/specific/agent-specific/antigravity/skills/task/SKILL.md", None),
         ]
 

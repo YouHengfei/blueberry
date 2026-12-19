@@ -36,10 +36,11 @@ another agent runtime.
   (`status`, `init-task`, `handoff`, `decide`, `compact-task`, `close-task`,
   `migrate-layout`) providing atomic updates, board-size warnings, and exclusive
   GPU/port/workspace claims with advisory `--pid`/`--ttl` stale hints.
-- **Explicit lifecycle, cleanup & update skills (`/task`, `/fork-task`, `/task-cleaner`, `/update-blueberry`):** Bind
+- **Explicit lifecycle, cleanup, synthesis & update skills (`/task`, `/fork-task`, `/task-cleaner`, `/learn-from-target`, `/update-blueberry`):** Bind
   any session to one task without loading unrelated boards, branch parallel tracks cleanly
   without touching the origin task, archive closed tasks in `.coworkers/tasks/README.md`,
-  clean `runs/` scratch explicitly while protecting registered `shared/` baselines, and
+  clean `runs/` scratch explicitly while protecting registered `shared/` baselines,
+  synthesize external skills/repos against your local `.coworkers/project-profile.md`, and
   update installations without copy-pasting prompts.
 - **Optional isolated Neovim cockpit (`blue-ui`):** Inspect multiple tasks, rendered
   `state.md` / `stages/*.md`, live `runs/*.log` tails, and side-by-side Git diffs over SSH
@@ -88,6 +89,7 @@ AGENTS.md                            # Shared router entry point (marked additiv
 COWORKERS.md                         # Small project entry point & Active Task Index
 .coworkers/
   WORKFLOW.md                        # On-demand workflow/user guide
+  project-profile.md                 # Local repo profile customizing generic skills (preserved on update)
   shared/
     README.md                        # Canonical claims, shared harnesses/baselines & protections
     scripts/<tool_name>/             # Optional cross-task local eval/grading/profiling scripts
@@ -143,6 +145,7 @@ claims, multi-agent `state.md` handoff log, and closed task `README.md`). Typica
 | Execute/review | Update changed state, record verbatim deliverable paths in `stages/` & `README.md`; never silently change acceptance. |
 | Finish | Reconcile `tasks/<id>/README.md`, release claims, and run `coord.py close-task` (archives in `tasks/README.md`). |
 | Clean | Explicit `/task-cleaner` for `tasks/<id>/runs/` and board compaction; project-wide only on a separate explicit request. |
+| Learn / adapt | Explicit `/learn-from-target <targetA> [targetB]` (proposal-first, necessity-gated synthesis tailored to `.coworkers/project-profile.md`). |
 | Update | Explicit `/update-blueberry [source]` (thin delegator reading upstream `INSTALL.md` + `coord.py`), or the copy-paste fallback prompt below for older installs. |
 | Publish | Preserve local history, prepare coherent reviewed commits, validate, then ask before push. |
 
